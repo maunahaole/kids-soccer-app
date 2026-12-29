@@ -1,0 +1,83 @@
+# Runs the same checks CLAUDE.md lists under "Check your work", on every push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    # The live app runs on Postgres, so the tests do too.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: backend/.python-version
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Tests
+        run: python manage.py test
+        env:
+          DEBUG: "1"
+      - name: No model change is missing its migration
+        run: python manage.py makemigrations --check --dry-run
+        env:
+          DEBUG: "1"
+      - name: Production settings pass Django's deploy check
+        # Made-up values, shaped like the real ones. Two warnings are expected and allowed:
+        # W005 and W021 ask for HSTS on every subdomain and on the browser preload list,
+        # which this app can't promise for an address it shares. Any other warning fails.
+        run: |
+          python manage.py check --deploy 2>&1 | tee check.txt
+          if grep -E '\([a-z_.]+\.[WEC][0-9]+\)' check.txt | grep -vE 'security\.(W005|W021)\)'; then
+            echo "::error::manage.py check --deploy reported a new problem"
+            exit 1
+          fi
+        shell: bash
+        env:
+          DEBUG: "0"
+          SECRET_KEY: ci-only-not-a-real-secret-0123456789abcdefghijklmnopqrstuvwxyz
+          ALLOWED_HOSTS: team.example.com
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test --if-present
+      - run: npm run build

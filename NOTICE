@@ -1,0 +1,63 @@
+Team App: what the license covers
+
+This project is not made, sponsored or endorsed by the American Youth Soccer
+Organization (AYSO), and its author does not speak for AYSO.
+
+
+What the MIT License covers
+
+The MIT License in the LICENSE file covers what this project's author made:
+
+  - the code in backend/ and frontend/
+  - the drill and team-shape pictures, which that code draws
+  - the wording of the practice library in backend/library/content/library.json
+    and of the Learn pages, as far as that wording is the author's own (see below)
+
+
+What it does not cover
+
+AYSO's name, manuals and videos belong to AYSO.
+
+  - "AYSO" and the names of its programs are AYSO's. They are used here only to
+    say where ideas came from and where a video lives.
+  - The practice library was written with AYSO's 8U Coach manual open. The
+    sentences are this project's own, shorter and in plainer words, and none of
+    the manual's text is copied. But some of it follows the manual closely:
+      - seven games keep the names the manual uses: Body Brakes, End Zone
+        Dribblers, Steal or Shield, Sideline Soccer, Clean Your Yard,
+        Pin Ball Wizards and Gate Ball
+      - how those games are played, and Call and Shoot, is adapted from the
+        manual's activities and training plans
+      - the steps for each skill follow the manual's coaching points
+    The manual is copyright AYSO, all rights reserved. Nothing in this
+    repository gives anyone rights to the manual, and the manual is not in it.
+  - The "Watch" links open AYSO's own videos at aysou.video. The videos are
+    AYSO's. This project links to them and does not copy or host them.
+  - The Learn page's summary of AYSO's six philosophies describes AYSO's ideas
+    in this project's words. The philosophies are AYSO's.
+
+The way the nine weekly plans are put together, the team shapes (Pizza,
+Sailboat, Rocket, Volcano, Train, Castle, Rainbow, Kite) and the games Red Light,
+Green Light and Sharks and Minnows do not come from the manual. The last two are
+playground games nobody owns.
+
+If you reuse the practice library, keep this notice with it, and don't use
+AYSO's name in a way that suggests AYSO stands behind your work.
+
+
+Fonts
+
+The fonts are not under the MIT License. Both are under the SIL Open Font
+License, Version 1.1. See frontend/public/fonts/README.txt.
+
+  - Excalifont: Copyright (c) 2024 by Excalidraw, with further notices in
+    frontend/public/fonts/OFL.txt. The app serves a cut-down copy that holds
+    only the letters the pictures use.
+  - Barlow and Barlow Semi Condensed: Copyright 2017 The Barlow Project Authors
+    (https://github.com/jpt/barlow). License in frontend/public/fonts/Barlow-OFL.txt.
+
+
+Other software
+
+The packages listed in backend/requirements.txt and frontend/package.json are
+installed when the app is built. Each keeps its own license.

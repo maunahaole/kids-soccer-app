@@ -9,3 +9,6 @@ dist/
 .DS_Store
 .vercel/
 .claude/settings.local.json
+
+# Local reference material: copyrighted AYSO manuals and real rosters. Never commit.
+ayso_resources/

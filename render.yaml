@@ -1,5 +1,9 @@
 # Free hosting on Render. The README walks through it.
-# The database lives at Neon, because Render deletes free databases after 30 days.
+# This path has never been deployed: the live app runs on Vercel. Treat it as a starting point.
+#
+# DATABASE_URL is required. Render asks for it when you create the service: paste a Postgres
+# address (Neon's free plan works; Render deletes its own free databases after 30 days).
+# Without it the app does not start.
 services:
   - type: web
     name: team-app
@@ -9,7 +13,7 @@ services:
     envVars:
       - key: SECRET_KEY
         generateValue: true
-      - key: DATABASE_URL
+      - key: DATABASE_URL # required, see the note at the top
         sync: false
       - key: TIME_ZONE
         value: Pacific/Honolulu
@@ -22,6 +26,8 @@ services:
       - key: BREVO_API_KEY
         sync: false
       - key: FROM_EMAIL
+        sync: false
+      - key: VITE_CONTACT # shown on the Privacy page; read when the image is built, so redeploy after changing it
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false

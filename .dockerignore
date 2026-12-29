@@ -6,3 +6,7 @@
 **/__pycache__
 **/.venv
 **/staticfiles
+ayso_resources
+.claude
+.vercel
+.github

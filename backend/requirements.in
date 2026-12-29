@@ -1,0 +1,17 @@
+# The packages the app asks for by name. requirements.txt is made from this file and pins
+# everything they bring with them. After changing a line here, run from backend/:
+#   uv pip compile requirements.in --universal --python-version 3.13 -o requirements.txt
+Django==6.1.4
+djangorestframework==3.18.3
+django-allauth[headless,socialaccount]==65.23.4
+django-anymail==15.3
+dj-database-url==3.2.0
+psycopg[binary]==3.3.11
+python-dotenv==1.2.5
+gunicorn==27.0.1
+whitenoise==6.12.0
+anthropic==2.25.0
+openai==3.76.1
+# Each team has its own time zone. Django only asks for the zone files on Windows; a slim Linux image
+# may not have them either, and without them every zone would be refused.
+tzdata==2026.6
