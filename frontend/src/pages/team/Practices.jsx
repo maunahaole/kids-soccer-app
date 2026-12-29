@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, post } from '../../api';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
-import { BLANK, choiceOf, details, drillsOf, planOf, plansOf, startsAt } from '../../periods';
+import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
 import DayPicker from '../../parts/DayPicker';
@@ -13,6 +13,7 @@ import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
 import { useSaved } from '../../useSaved';
 
+const VIEWS = { schedule: 'Schedule', plans: 'Plans', bank: 'Drill bank' };
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
 export default function Practices({ page, onChange, reload }) {
@@ -20,15 +21,42 @@ export default function Practices({ page, onChange, reload }) {
   const practices = page.events.filter((e) => e.kind === 'practice');
   const next = upcoming(practices, page.today);
   const [picked, setPicked] = useState(null);
-  const [browsing, setBrowsing] = useState(false); // looking at the plans, not the schedule
+  const [view, setView] = useState('schedule');
+  const [planKey, setPlanKey] = useState(null); // the one open on the plans tab
   const [building, setBuilding] = useState(null); // the practice a coach is changing
 
-  if (!practices.length || browsing)
+  // A new team has nothing scheduled, so it starts on the plans.
+  const now = view === 'schedule' && !practices.length ? 'plans' : view;
+  const views = (
+    <div className="views">
+      <div className="in" role="group" aria-label="Show">
+        {Object.entries(VIEWS)
+          .filter(([key]) => key !== 'schedule' || practices.length)
+          .map(([key, name]) => (
+            <button key={key} aria-pressed={now === key} onClick={() => setView(key)}>
+              {name}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+  const openPlan = (key) => {
+    setPlanKey(key);
+    setView('plans');
+  };
+
+  if (now !== 'schedule')
     return (
-      <main className="in">
-        {error && !library && <p role="alert">{error.message}</p>}
-        {library && <Plans library={library} page={page} reload={reload} onBack={practices.length ? () => setBrowsing(false) : undefined} />}
-      </main>
+      <>
+        {views}
+        <main className="in">
+          {error && !library && <p role="alert">{error.message}</p>}
+          {library && now === 'plans' && (
+            <Plans library={library} page={page} reload={reload} picked={planKey} onPick={setPlanKey} onNew={() => setView('bank')} scheduled={practices.length > 0} />
+          )}
+          {library && now === 'bank' && <Bank library={library} page={page} reload={reload} onMade={openPlan} />}
+        </main>
+      </>
     );
   const found = practices.findIndex((p) => p.id === picked);
   const at = found < 0 ? next : found;
@@ -41,6 +69,7 @@ export default function Practices({ page, onChange, reload }) {
 
   return (
     <>
+      {views}
       <div className="band">
         <div className="in">
           {page.team.what_to_bring && <p>Bring: {page.team.what_to_bring}.</p>}
@@ -98,19 +127,14 @@ export default function Practices({ page, onChange, reload }) {
             onDone={() => setBuilding(null)}
           />
         )}
-        {library && building !== practice.id && drills && <Plan key={practice.id} plan={plan} library={library} practice={practice} onBuild={build} onBrowse={build && (() => setBrowsing(true))} />}
+        {library && building !== practice.id && drills && <Plan key={practice.id} plan={plan} library={library} practice={practice} onBuild={build} />}
         {library && building !== practice.id && !drills && (
           <section>
             <h2>What happens at practice</h2>
             {build ? (
-              <div className="buttons">
-                <button className="btn" onClick={build}>
-                  Pick the drills
-                </button>
-                <button className="plain" onClick={() => setBrowsing(true)}>
-                  See every plan
-                </button>
-              </div>
+              <button className="btn" onClick={build}>
+                Pick the drills
+              </button>
             ) : (
               <p>The coach hasn’t picked the drills yet.</p>
             )}
@@ -122,24 +146,55 @@ export default function Practices({ page, onChange, reload }) {
   );
 }
 
-/** Every plan. A coach can change any of them for the team, and make custom ones. */
-function Plans({ library, page, reload, onBack }) {
+/** Every drill. A coach drags them into a new plan, and everyone can read how they work. */
+function Bank({ library, page, reload, onMade }) {
+  const [round, setRound] = useState(0); // a new number clears the plan
+  const coach = page.me.role === 'coach';
+  return (
+    <>
+      {coach && (
+        <Builder
+          key={round}
+          title="Drill bank"
+          name="Custom plan"
+          library={library}
+          drills={BLANK}
+          cancel="Start over"
+          onSave={async ({ name, drills }) => {
+            const made = await post('/api/plans/', { team: page.team.id, plan: null, name, drills });
+            await reload();
+            onMade(`team-${made.id}`);
+          }}
+          onDone={() => setRound(round + 1)}
+        />
+      )}
+      <section>
+        {!coach && <PictureParts />}
+        <h2>{coach ? 'How each drill works' : 'Drill bank'}</h2>
+        <p className="dim">Press Play on a picture to watch it move.</p>
+        <div className="grid">
+          {menu(library).map((d) => (
+            <DrillCard key={d.key} game={details(d.key, library)} />
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** Every plan. A coach can change any of them for the team. */
+function Plans({ library, page, reload, picked, onPick, onNew, scheduled }) {
   const coach = page.me.role === 'coach';
   const plans = plansOf(page, library);
-  const [picked, setPicked] = useState(plans[0]?.key);
-  const [building, setBuilding] = useState(null); // 'new', or 'this' for the plan on the page
+  const [building, setBuilding] = useState(false);
   const { busy, error, run } = useAction();
   const plan = plans.find((p) => p.key === picked) ?? plans[0];
   if (!plan) return null;
-  const isNew = building === 'new';
 
   const save = async ({ name = '', drills }) => {
-    const { own } = isNew ? {} : plan;
-    const saved = own
-      ? await api('PATCH', `/api/plans/${own.id}/`, { name, drills })
-      : await post('/api/plans/', { team: page.team.id, plan: isNew ? null : plan.id, name, drills });
+    if (plan.own) await api('PATCH', `/api/plans/${plan.own.id}/`, { name, drills });
+    else await post('/api/plans/', { team: page.team.id, plan: plan.id, name, drills });
     await reload();
-    if (isNew) setPicked(`team-${saved.id}`);
   };
   const forget = () =>
     run(async () => {
@@ -150,15 +205,10 @@ function Plans({ library, page, reload, onBack }) {
   return (
     <>
       <section>
-        {onBack && (
-          <button className="plain back" onClick={onBack}>
-            Back to the schedule
-          </button>
-        )}
         <h2>Practice plans</h2>
         <p>
           Pick a plan to see its drills.{' '}
-          {coach && !onBack && (
+          {coach && !scheduled && (
             <>
               To put the weekly ones on your schedule, go to <Link to={`/team/${page.team.id}/manage`}>Manage</Link> and press <b>Add the weekly practices</b>.
             </>
@@ -168,17 +218,17 @@ function Plans({ library, page, reload, onBack }) {
           {plans.map((p) => (
             <button
               key={p.key}
-              aria-pressed={p === plan && !isNew}
+              aria-pressed={p === plan}
               onClick={() => {
-                setPicked(p.key);
-                setBuilding(null);
+                onPick(p.key);
+                setBuilding(false);
               }}
             >
               {p.title}
             </button>
           ))}
           {coach && (
-            <button className="add" aria-pressed={isNew} onClick={() => setBuilding('new')}>
+            <button className="add" onClick={onNew}>
               + Custom plan
             </button>
           )}
@@ -187,16 +237,16 @@ function Plans({ library, page, reload, onBack }) {
       </section>
       {building ? (
         <Builder
-          key={isNew ? 'new' : plan.key}
-          title={isNew ? 'New custom plan' : `Change ${plan.skill}`}
-          name={isNew ? 'Custom plan' : plan.custom ? plan.skill : undefined}
+          key={plan.key}
+          title={`Change ${plan.skill}`}
+          name={plan.custom ? plan.skill : undefined}
           library={library}
-          drills={isNew ? BLANK : plan.drills}
+          drills={plan.drills}
           onSave={save}
-          onDone={() => setBuilding(null)}
+          onDone={() => setBuilding(false)}
         />
       ) : (
-        <Plan key={plan.key} plan={plan} library={library} onBuild={coach ? () => setBuilding('this') : undefined}>
+        <Plan key={plan.key} plan={plan} library={library} onBuild={coach ? () => setBuilding(true) : undefined}>
           {coach && plan.custom && (
             <Sure label="Delete this plan" warning="Delete it? Practices that use it will need new drills." busy={busy} onYes={forget} />
           )}
@@ -210,7 +260,7 @@ function Plans({ library, page, reload, onBack }) {
 }
 
 /** One practice, period by period. Without a practice it shows the plan with minutes instead of times. */
-function Plan({ plan, library, practice, onBuild, onBrowse, children }) {
+function Plan({ plan, library, practice, onBuild, children }) {
   const drills = practice ? drillsOf(practice, plan) : plan.drills;
   const when = (n) => {
     if (!practice) return `Period ${n}`;
@@ -219,29 +269,8 @@ function Plan({ plan, library, practice, onBuild, onBrowse, children }) {
   const card = (n) => {
     const key = drills[n];
     const game = details(key, library, plan);
-    if (!game) return null;
-    return (
-      <article className="card drillcard" key={n}>
-        <Picture name={game.picture} label={game.name} top={when(n)} />
-        <h3>{game.name}</h3>
-        {game.setup && (
-          <p>
-            <b>Setup:</b> {game.setup}
-          </p>
-        )}
-        <p>
-          {game.how}
-          {key === 'match' && n > 1 && drills[n - 1] === key && ' The teams switch sides for the second half.'}
-        </p>
-        {game.today && (
-          <p>
-            <b>{game.today}</b>
-          </p>
-        )}
-        {game.learning && <Learning text={game.learning} cues={game.cues} />}
-        {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
-      </article>
-    );
+    const more = key === 'match' && n > 1 && drills[n - 1] === key ? ' The teams switch sides for the second half.' : '';
+    return game && <DrillCard key={n} game={game} top={when(n)} more={more} />;
   };
   return (
     <section>
@@ -253,11 +282,6 @@ function Plan({ plan, library, practice, onBuild, onBrowse, children }) {
           <button className="btn outline" onClick={onBuild}>
             Change the drills
           </button>
-          {onBrowse && (
-            <button className="plain" onClick={onBrowse}>
-              See every plan
-            </button>
-          )}
           {children}
         </div>
       )}
@@ -292,6 +316,31 @@ function Plan({ plan, library, practice, onBuild, onBrowse, children }) {
         </article>
       </div>
     </section>
+  );
+}
+
+function DrillCard({ game, top, more }) {
+  return (
+    <article className="card drillcard">
+      <Picture name={game.picture} label={game.name} top={top} />
+      <h3>{game.name}</h3>
+      {game.setup && (
+        <p>
+          <b>Setup:</b> {game.setup}
+        </p>
+      )}
+      <p>
+        {game.how}
+        {more}
+      </p>
+      {game.today && (
+        <p>
+          <b>{game.today}</b>
+        </p>
+      )}
+      {game.learning && <Learning text={game.learning} cues={game.cues} />}
+      {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
+    </article>
   );
 }
 

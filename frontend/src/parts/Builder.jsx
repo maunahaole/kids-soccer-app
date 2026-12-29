@@ -12,7 +12,7 @@ const EDGE = 130; // how close to the top or bottom a drag starts to scroll the 
  * A coach drags drills from the menu into the periods. Tapping a drill and then a period does the same.
  * With `plans` it changes one practice, which can start from any plan. With `name` it changes a custom plan.
  */
-export default function Builder({ title, library, start, plans, plan: first, name, drills: before, onSave, onDone }) {
+export default function Builder({ title, library, start, plans, plan: first, name, drills: before, cancel = 'Cancel', onSave, onDone }) {
   const [plan, setPlan] = useState(first);
   const [label, setLabel] = useState(name);
   const [drills, setDrills] = useState(before);
@@ -58,7 +58,7 @@ export default function Builder({ title, library, start, plans, plan: first, nam
       <h2>{title}</h2>
       {name !== undefined && (
         <label>
-          Name
+          Plan name
           <input value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
         </label>
       )}
@@ -148,7 +148,7 @@ export default function Builder({ title, library, start, plans, plan: first, nam
           Save
         </button>
         <button className="plain" onClick={onDone}>
-          Cancel
+          {cancel}
         </button>
       </div>
       <p className="hidden" role="status">
