@@ -60,7 +60,7 @@ export default function Picture({ name, label, isSkill = false, top, onStep }) {
       <div ref={box} className="picture" onClick={() => setPlaying(!playing)} dangerouslySetInnerHTML={html} />
       <div className="top">
         <span className="st">{top}</span>
-        <button className="play" aria-label={`${playing ? 'Stop' : 'Play'} ${label}`} onClick={() => setPlaying(!playing)}>
+        <button type="button" className="play" aria-label={`${playing ? 'Stop' : 'Play'} ${label}`} onClick={() => setPlaying(!playing)}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d={playing ? 'M2.5 2.5H13.5V13.5H2.5Z' : 'M3 1.5L14 8L3 14.5Z'} />
           </svg>

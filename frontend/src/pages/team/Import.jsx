@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { post } from '../../api';
 import { shortDay } from '../../dates';
 import { everyWeek, find } from '../../import/find';
-import { MODEL, canSee, connect, download } from '../../import/ollama';
+import { MODEL, canSee } from '../../import/ollama';
 import { ACCEPT, readFile } from '../../import/read';
+import OllamaHelp from '../../parts/OllamaHelp';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
+import { useOllama } from '../../parts/useOllama';
 
 /** Reads a coach's own files with Ollama on the coach's computer, and adds what the coach approves. */
 export default function Import({ page, onChange }) {
@@ -52,47 +54,22 @@ function Reader({ page, onFound, onCancel }) {
   const [files, setFiles] = useState([]);
   const [pasted, setPasted] = useState('');
   const [team, setTeam] = useState(page.team.name);
-  const [ollama, setOllama] = useState(null); // null until we look, which may make the browser ask for permission
-  const [model, setModel] = useState('');
-  const [step, setStep] = useState('');
   const [over, setOver] = useState(false);
-  const { busy, error, run } = useAction();
-  const stop = useRef(null);
-  useEffect(() => () => stop.current?.abort(), []);
+  const ollama = useOllama();
+  const { busy, error, step, setStep, work, look } = ollama;
 
   const add = (list) => {
     const more = [...list]; // the browser empties its own list when the field is cleared
     setFiles((old) => [...old, ...more.filter((f) => !old.some((o) => o.name === f.name && o.size === f.size))]);
   };
-  const look = async () => {
-    const now = await connect();
-    setOllama(now);
-    const use = now.models.includes(model) ? model : (now.models.find((m) => m === MODEL) ?? now.models[0] ?? '');
-    setModel(use);
-    return { ...now, use };
-  };
-  // Runs one long job that Stop can end.
-  const work = (job) =>
-    run(async () => {
-      stop.current = new AbortController();
-      const { signal } = stop.current;
-      try {
-        await job(signal);
-      } catch (e) {
-        if (signal.aborted) return;
-        throw e instanceof TypeError ? new Error('Ollama stopped answering. Check that it’s still open, then try again.') : e;
-      } finally {
-        setStep('');
-      }
-    });
 
   const read = () =>
     work(async (signal) => {
       if (!files.length && !pasted.trim()) throw new Error('Pick a file or paste some text first.');
       if (!/[\p{L}\p{N}]/u.test(team)) throw new Error('Type how the file names your team.');
       setStep('Looking for Ollama…');
-      const { state, use } = await look();
-      if (state !== 'ready' || !use) return; // the steps to fix it are on the page now
+      const use = await look();
+      if (!use) return; // the steps to fix it are on the page now
       const sources = pasted.trim() ? [{ name: 'Your text', text: pasted, pictures: [] }] : [];
       for (const file of files) {
         setStep(`Opening ${file.name}…`);
@@ -111,12 +88,6 @@ function Reader({ page, onFound, onCancel }) {
       if (signal.aborted) return;
       if (!found.players.length && !found.events.length && !found.weekly.length) throw new Error('No players or dates for your team turned up. Check how the file names your team, and try that name.');
       onFound(found);
-    });
-  const get = () =>
-    work(async (signal) => {
-      setStep('Downloading…');
-      await download(MODEL, (part) => setStep(`Downloading… ${Math.floor(part * 100)}%`), signal);
-      await look();
     });
 
   return (
@@ -171,68 +142,17 @@ function Reader({ page, onFound, onCancel }) {
         <input value={team} maxLength={80} onChange={(e) => setTeam(e.target.value)} />
         <small>Copy it from the file, such as a team code. If a file goes by the coach’s name, add that after a comma. Other teams are left out.</small>
       </label>
-      {ollama?.models.length > 1 && (
-        <label>
-          Model
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            {ollama.models.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {ollama && !busy && ollama.state !== 'ready' && <SetUp state={ollama.state} />}
-      {ollama?.state === 'ready' && !ollama.models.length && !busy && (
-        <div className="card">
-          <h3>One download to go</h3>
-          <p>Ollama is ready, but it needs a model to read with. {MODEL} is free and about 5 GB, so use Wi-Fi.</p>
-          <button className="btn" onClick={get}>
-            Download {MODEL}
-          </button>
-        </div>
-      )}
+      <OllamaHelp ollama={ollama} button="Find players and dates" />
       <Problem>{error}</Problem>
       <p role="status">{step}</p>
       <div className="buttons">
         <button className="btn" disabled={busy} onClick={read}>
           Find players and dates
         </button>
-        <button className="plain" onClick={busy ? () => stop.current?.abort() : onCancel}>
+        <button className="plain" onClick={busy ? ollama.stop : onCancel}>
           {busy ? 'Stop' : 'Cancel'}
         </button>
       </div>
-    </div>
-  );
-}
-
-function SetUp({ state }) {
-  const site = location.origin;
-  const windows = /Win/.test(navigator.userAgent);
-  const command = windows ? `setx OLLAMA_ORIGINS "${site}"` : `launchctl setenv OLLAMA_ORIGINS "${site}"`;
-  return (
-    <div className="card">
-      <h3>{state === 'off' ? 'Set up Ollama' : 'Let this site use Ollama'}</h3>
-      <ol>
-        {state === 'off' && (
-          <li>
-            Install Ollama from <a href="https://ollama.com/download">ollama.com/download</a> and open it.
-          </li>
-        )}
-        <li>
-          Open {windows ? 'Command Prompt' : 'Terminal'}, paste this line and press Enter. It lets this site, and no other, use Ollama.
-          <code>{command}</code>
-        </li>
-        <li>Quit Ollama from its icon {windows ? 'by the clock' : 'at the top of the screen'}, and open it again.</li>
-        <li>
-          Press <b>Find players and dates</b> again. If your browser asks to reach apps or devices on this computer, allow it.
-        </li>
-      </ol>
-      {!windows && <p className="dim">After your Mac restarts, you’ll need steps {state === 'off' ? '2 and 3' : '1 and 2'} again.</p>}
-      {/Linux/.test(navigator.userAgent) && (
-        <p>
-          On Linux, set <code>OLLAMA_ORIGINS={site}</code> as <a href="https://docs.ollama.com/faq">Ollama’s guide</a> shows, instead of the line above.
-        </p>
-      )}
     </div>
   );
 }

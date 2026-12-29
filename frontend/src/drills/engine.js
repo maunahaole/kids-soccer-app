@@ -1,8 +1,11 @@
 // Drill pictures. DR.parts are hand-drawn pieces (Excalidraw), DR.d the drills. A picture rests on its setup; Play moves it.
 // A player: w = [time, x, y, facing?] stops, p = [from, to, pose]. A ball or cone: starts at a place or at a player, then steps [until, x, y] or [until, 'g' or 'h', player]. A fourth value keeps a rolling ball at one speed, for a curve.
+import { make, safe } from './make';
 import DR from './pictures.json';
 
 for(const k in DR.d)if(DR.d[k].base)DR.d[k]={...DR.d[DR.d[k].base],...DR.d[k]};
+// A coach's own drill has a name that says how to draw it.
+const scene=k=>DR.d[k]??(DR.d[k]=make(JSON.parse(k.slice(5)),DR.d));
 const lerp=(a,b,u)=>a+(b-a)*u;
 function girlAt(g,t){
   const w=g.w;let i=0,f=g.f||1,far=0;
@@ -30,14 +33,14 @@ export const use=(n,a='')=>`<use href="#x-${n}"${a}/>`;
 // The things on the field, back to front. Poles and nets are the same in every drill.
 const POST=[[70,95],[730,95],[70,535],[730,535]];
 export function drill(k,alt){
-  const D=DR.d[k];let n=0;
+  const D=scene(k);let n=0;
   const items=[...POST.map(p=>['pole',p,[]]),...D.act].map(a=>a[0]==='g'?`<g data-g="${n++}" style="--j:${a[1].c};--h:${a[1].h};--s:${a[1].s}"><g>${use('l0')}${use('body')}${a[1].fin?use('fin'):''}</g>${a[1].n?`<text y="-34" text-anchor="middle" font-size="25" fill="${a[1].c==='#ffd53d'?'#10231a':'#fff'}" stroke="${a[1].c==='#ffd53d'?'#10231a':'#fff'}" stroke-width=".9">${a[1].n}</text>`:''}</g>`:`<g>${use(a[0])}</g>`).join('');
-  return`<svg viewBox="24 0 752 564" role="img" aria-label="${alt||D.alt}" data-k="${k}" class="drill">${use('field')}${D.st}<g class="nets"><g transform="translate(70 315)">${use('net')}</g><g transform="translate(730 315) scale(-1 1)">${use('net')}</g></g><g class="ar">${D.ar.map(a=>`<g>${a[1].map(d=>`<path transform="${a[0]}" d="${d}" pathLength="100"/>`).join('')}<path transform="${a[2][0]}" d="${a[2][1]}"/></g>`).join('')}</g>${D.lab}<g class="on">${items}</g><g class="say"></g></svg>`;
+  return`<svg viewBox="24 0 752 564" role="img" aria-label="${alt||D.alt}" data-k="${safe(k)}" class="drill">${use('field')}${D.st}<g class="nets"><g transform="translate(70 315)">${use('net')}</g><g transform="translate(730 315) scale(-1 1)">${use('net')}</g></g><g class="ar">${D.ar.map(a=>`<g>${a[1].map(d=>`<path transform="${a[0]}" d="${d}" pathLength="100"/>`).join('')}<path transform="${a[2][0]}" d="${a[2][1]}"/></g>`).join('')}</g>${D.lab}<g class="on">${items}</g><g class="say"></g></svg>`;
 }
 const dash=(n,u)=>{if(!n)return u>=1?'none':`${100*u} 300`;const s=100/(n-.42);let o='',at=0;while(at<100*u){const l=Math.min(s*.58,100*u-at);o+=`${l} ${s*.42} `;at+=s}return o+'0 300'};
 // Draw one moment. t < 0 is the resting picture: start places, every arrow, and what to do.
 export function moment(svg,t){
-  const D=DR.d[svg.dataset.k],rest=t<0,q=Math.max(t,0),G=D.act.filter(a=>a[0]==='g').map(a=>a[1]);
+  const D=scene(svg.dataset.k),rest=t<0,q=Math.max(t,0),G=D.act.filter(a=>a[0]==='g').map(a=>a[1]);
   const all=[...POST.map(p=>['pole',p,[]]),...D.act],on=svg.querySelector('.on'),el=svg._el||(svg._el=[...on.children]),ys=[];
   const pop=u=>u<0?0:u<.25?1.25*u/.25:u<.4?1.25-.25*(u-.25)/.15:1;
   all.forEach((a,i)=>{const e=el[i];
@@ -70,4 +73,4 @@ export function moment(svg,t){
 }
 
 export const parts=Object.entries(DR.parts).map(([k,v])=>`<g id="x-${k}" stroke-linecap="round" stroke-linejoin="round">${v}</g>`).join('');
-export const length=k=>DR.d[k].T;
+export const length=k=>scene(k).T;

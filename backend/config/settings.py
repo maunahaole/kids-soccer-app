@@ -118,8 +118,16 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"join": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {"join": "10/min", "draft": "20/day"},
 }
+
+# Claude and OpenAI can write drill cards too. Each use costs the owner of the key money, so they stay off without a key,
+# and online only the teams listed in AI_TEAMS can use them.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL") or "claude-opus-5-6"
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_MODEL = os.getenv("OPENAI_MODEL") or "gpt-6.3-astra"
+AI_TEAMS = {int(n) for n in os.getenv("AI_TEAMS", "").replace(",", " ").split() if n.isdigit()}
 
 # Email. Free hosts often block mail ports, so this uses Brevo's web API.
 BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")

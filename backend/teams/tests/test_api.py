@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from unittest.mock import patch
 
 from allauth.account.models import EmailAddress
 from django.contrib.auth.models import User
@@ -235,6 +236,62 @@ class CoachTests(TeamTestCase):
         self.assertEqual(self.as_(self.coach).delete(f"/api/plans/{custom}/").status_code, 204)
         practice.refresh_from_db()
         self.assertIsNone(practice.team_plan)
+
+    def test_a_coach_makes_a_drill(self):
+        card = {
+            "team": self.team.id,
+            "name": "Treasure Hunt",
+            "setup": "the whole field.",
+            "how": "Dribble home with a ball.",
+            "cues": ["Tiny touches."],
+            "picture": {"move": "relay", "cones": "none", "pinnies": "two", "say": "Go!"},
+        }
+        make = lambda who, **data: self.as_(who).post("/api/drills/", {**card, **data}, format="json")  # noqa: E731
+        self.assertEqual(make(self.parent).status_code, 400)
+        self.assertEqual(make(self.coach, picture={**card["picture"], "move": "fly"}).status_code, 400)
+        drill = make(self.coach).json()
+        url = f"/api/drills/{drill['id']}/"
+        self.assertEqual(self.as_(self.parent).patch(url, {"name": "X"}).status_code, 404)
+        self.assertEqual(self.as_(self.coach).patch(url, {"name": "Gold Rush"}).json()["name"], "Gold Rush")
+
+        plan = {"team": self.team.id, "name": "Ours", "drills": ["free", drill["key"], "", "", "", "", "match"]}
+        self.assertEqual(self.as_(self.coach).post("/api/plans/", plan, format="json").status_code, 201)
+        theirs = Team.objects.create(name="Other", coach_name="Coach Lee")
+        theirs.members.create(user=self.coach.user, role=Membership.COACH)
+        response = self.as_(self.coach).post("/api/plans/", {**plan, "team": theirs.id}, format="json")
+        self.assertEqual(response.status_code, 400)  # another team's drill
+        self.assertEqual(self.act(self.parent, "favorite", {"drill": drill["key"], "favorite": True}).status_code, 200)
+
+        self.assertEqual(self.as_(self.coach).delete(url).status_code, 204)
+        page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertEqual((page["drills"], page["me"]["favorites"]), ([], []))
+        self.assertEqual(page["plans"][0]["drills"], ["free", "", "", "", "", "", "match"])
+
+    def test_paid_services_only_write_for_teams_on_the_list(self):
+        def ask(who):
+            return self.act(who, "draft", {"service": "claude", "idea": "a passing race"})
+
+        writer = f"/api/teams/{self.team.id}/writer/"
+        with patch("teams.drafts.ask_claude", return_value='{"name": "Zip"}') as claude:
+            with self.settings(DEBUG=False, ANTHROPIC_API_KEY="secret-key", OPENAI_API_KEY="", AI_TEAMS=set()):
+                self.assertEqual(self.as_(self.coach).get(writer).json()["services"], [])
+                self.assertEqual(ask(self.coach).status_code, 400)
+            with self.settings(DEBUG=False, ANTHROPIC_API_KEY="", OPENAI_API_KEY="", AI_TEAMS={self.team.id}):
+                self.assertEqual(ask(self.coach).status_code, 400)
+            claude.assert_not_called()
+            with self.settings(DEBUG=False, ANTHROPIC_API_KEY="secret-key", OPENAI_API_KEY="", AI_TEAMS={self.team.id}):
+                response = self.as_(self.coach).get(writer)
+                self.assertEqual(response.json()["services"], ["claude"])
+                self.assertNotIn("secret-key", response.content.decode())
+                self.assertEqual(self.as_(self.parent).get(writer).status_code, 404)
+                self.assertEqual(ask(self.parent).status_code, 404)
+                self.assertEqual(ask(self.coach).json(), {"name": "Zip"})
+                claude.return_value = "Sorry"
+                self.assertEqual(ask(self.coach).status_code, 502)
+                self.assertNotIn("Aria", str(claude.call_args))
+                for _ in range(20):
+                    last = ask(self.coach)
+                self.assertEqual(last.status_code, 429)
 
     def test_a_coach_adds_a_roster_and_schedule_at_once(self):
         day = {"date": "2030-01-09", "start": "10:00", "end": "11:00", "arrive_minutes": 15, "location": "Sample Park"}

@@ -1,3 +1,5 @@
+import { made } from './drills/make';
+
 // A practice: free play (period 0), six periods of 10 minutes, a 2 minute cool-down (7) and cleanup (8).
 export const EXTRAS = [
   { key: 'match', name: '3v3 match', setup: 'the whole field, with the two nets.', how: 'Red against blue, with no goalkeepers.' },
@@ -10,6 +12,12 @@ export const EXTRAS = [
 ];
 
 export const BLANK = ['free', '', '', '', '', '', ''];
+
+/** The library with the team's own drills. */
+export const withOwn = (library, page) => ({
+  ...library,
+  drills: [...library.drills, ...(page.drills ?? []).map((d) => ({ ...d, picture: made(d.picture), own: d }))],
+});
 
 /** The menu a coach picks from. */
 export const menu = (library) => [...library.drills, ...EXTRAS];
@@ -38,6 +46,7 @@ export const drillsOf = (event, plan) => (event.drills?.length ? event.drills : 
 export function details(key, library, plan) {
   const drill = menu(library).find((d) => d.key === key);
   if (!drill) return null;
+  if (drill.own) return drill;
   if (key === 'match') return { ...drill, picture: key, learning: plan?.match_learning, cues: plan?.match_cues };
   if (key === 'free') return { ...drill, picture: key };
   const here = plan?.activities.find((a) => a.drill === key);

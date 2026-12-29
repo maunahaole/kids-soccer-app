@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from library.models import Drill
 
-from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Membership, Player, Team, TeamPlan
+from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Membership, Player, Team, TeamDrill, TeamPlan
 
 
 class OwnTeamMixin:
@@ -36,16 +36,40 @@ class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
         fields = ["id", "team", "first_name"]
 
 
-def drill_keys():
-    return {FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
+def drill_keys(team):
+    return {FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True), *(d.key for d in team.drills.all())}
 
 
-def check_drills(drills):
+def check_drills(drills, team):
     if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
-        raise serializers.ValidationError(f"Send one drill for each of the {PERIODS} periods.")
-    if not {"", *drill_keys()}.issuperset(drills):
-        raise serializers.ValidationError("That drill isn't in the menu.")
-    return drills
+        raise serializers.ValidationError({"drills": f"Send one drill for each of the {PERIODS} periods."})
+    if not {"", *drill_keys(team)}.issuperset(drills):
+        raise serializers.ValidationError({"drills": "That drill isn't in the menu."})
+
+
+class PictureSerializer(serializers.Serializer):
+    move = serializers.ChoiceField(choices=TeamDrill.MOVES)
+    cones = serializers.ChoiceField(choices=TeamDrill.CONES)
+    pinnies = serializers.ChoiceField(choices=TeamDrill.PINNIES)
+    say = serializers.CharField(max_length=28, allow_blank=True)
+
+
+class TeamDrillSerializer(OwnTeamMixin, serializers.ModelSerializer):
+    cues = serializers.ListField(child=serializers.CharField(max_length=80), max_length=3)
+    picture = PictureSerializer()
+
+    class Meta:
+        model = TeamDrill
+        fields = ["id", "key", "team", "name", "setup", "how", "learning", "cues", "picture"]
+
+    def create(self, data):
+        return TeamDrill.objects.create(**data)
+
+    def update(self, drill, data):
+        for name, value in data.items():
+            setattr(drill, name, value)
+        drill.save()
+        return drill
 
 
 class TeamPlanSerializer(OwnTeamMixin, serializers.ModelSerializer):
@@ -54,10 +78,9 @@ class TeamPlanSerializer(OwnTeamMixin, serializers.ModelSerializer):
         fields = ["id", "team", "plan", "name", "drills"]
         validators = []  # the view replaces an earlier version instead
 
-    def validate_drills(self, drills):
-        return check_drills(drills)
-
     def validate(self, data):
+        if "drills" in data:
+            check_drills(data["drills"], data.get("team") or self.instance.team)
         if not self.instance and not data.get("plan") and not data.get("name"):
             raise serializers.ValidationError({"name": "Give the plan a name."})
         if self.instance:
@@ -91,12 +114,12 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
             "drills",
         ]
 
-    def validate_drills(self, drills):
-        return drills if drills == [] else check_drills(drills)
-
     def validate(self, data):
+        team = data.get("team") or self.instance.team
+        if data.get("drills", []) != []:
+            check_drills(data["drills"], team)
         team_plan = data.get("team_plan")
-        if team_plan and team_plan.team != (data.get("team") or self.instance.team):
+        if team_plan and team_plan.team != team:
             raise serializers.ValidationError({"team_plan": "That isn't your team's plan."})
         start = data.get("start") or self.instance.start
         end = data.get("end") or self.instance.end
@@ -109,10 +132,10 @@ class FavoriteInput(serializers.Serializer):
     drill = serializers.CharField()
     favorite = serializers.BooleanField()
 
-    def validate_drill(self, drill):
-        if drill not in drill_keys():
-            raise serializers.ValidationError("That drill isn't in the bank.")
-        return drill
+
+class DraftInput(serializers.Serializer):
+    service = serializers.CharField()
+    idea = serializers.CharField(max_length=1000)
 
 
 class ImportInput(serializers.Serializer):

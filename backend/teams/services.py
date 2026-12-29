@@ -88,6 +88,19 @@ def team_page(member):
             for e in events
         ],
         "plans": [{"id": p.id, "plan": p.plan_id, "name": p.name, "drills": p.drills} for p in team.plans.all()],
+        "drills": [
+            {
+                "id": d.id,
+                "key": d.key,
+                "name": d.name,
+                "setup": d.setup,
+                "how": d.how,
+                "learning": d.learning,
+                "cues": d.cues,
+                "picture": d.picture,
+            }
+            for d in team.drills.all()
+        ],
         "rotation": build_rotation(team, players, events),
         "today": timezone.localdate(),
     }
@@ -105,6 +118,21 @@ def team_page(member):
             for m in team.members.select_related("user").prefetch_related("children")
         ]
     return page
+
+
+@transaction.atomic
+def delete_drill(drill):
+    """Delete a team's drill, and leave its periods empty wherever it was used."""
+    key, team = drill.key, drill.team
+    for thing in [*team.plans.all(), *team.events.all()]:
+        if key in thing.drills:
+            thing.drills = ["" if d == key else d for d in thing.drills]
+            thing.save(update_fields=["drills"])
+    for member in team.members.all():
+        if key in member.favorites:
+            member.favorites.remove(key)
+            member.save(update_fields=["favorites"])
+    drill.delete()
 
 
 @transaction.atomic

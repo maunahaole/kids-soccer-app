@@ -89,6 +89,32 @@ class TeamPlan(models.Model):
         return self.name or str(self.plan)
 
 
+class TeamDrill(models.Model):
+    """A drill card a coach made. Practices and plans name it by its key, like the drills in the library."""
+
+    MOVES = ["across", "around", "passing", "keepaway", "shooting", "knock", "chase", "duel", "relay", "game"]
+    CONES = ["none", "gates", "zones", "square", "weave"]
+    PINNIES = ["one", "two"]
+
+    team = models.ForeignKey(Team, related_name="drills", on_delete=models.CASCADE)
+    name = models.CharField(max_length=60)
+    setup = models.CharField(max_length=300)
+    how = models.CharField(max_length=700)
+    learning = models.CharField(max_length=160, blank=True)
+    cues = models.JSONField(default=list, blank=True)
+    picture = models.JSONField(help_text="How to draw it: move, cones, pinnies, and what the coach in the picture says.")
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def key(self):
+        return f"team-{self.id}"
+
+
 class Event(models.Model):
     GAME, PRACTICE = "game", "practice"
     KINDS = [(GAME, "Game"), (PRACTICE, "Practice")]

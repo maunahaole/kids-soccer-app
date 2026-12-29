@@ -61,7 +61,7 @@ export async function canSee(model) {
 }
 
 /** Asks for an answer in the shape of a JSON schema. */
-export async function ask({ model, system, content, pictures = [], schema, signal }) {
+export async function ask({ model, system, content, pictures = [], schema, signal, temperature = 0, tooLong }) {
   const response = await call(
     '/api/chat',
     {
@@ -72,14 +72,14 @@ export async function ask({ model, system, content, pictures = [], schema, signa
       ],
       format: schema,
       think: false,
-      options: { temperature: 0, num_ctx: 16384 },
+      options: { temperature, num_ctx: 16384 },
     },
     signal,
   );
   let answer = '';
   for await (const line of lines(response)) {
     answer += line.message?.content ?? '';
-    if (line.done_reason === 'length') throw new Error('The file is too long for the model. Try only the pages for your team.');
+    if (line.done_reason === 'length') throw new Error(tooLong);
   }
   try {
     return JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));

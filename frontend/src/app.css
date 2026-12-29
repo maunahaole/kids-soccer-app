@@ -196,6 +196,12 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .check :disabled { opacity: .5; }
 .early input { max-width: 120px; }
 
+/* Making a drill */
+.newdrill { margin-top: 24px; }
+.newdrill .btn { margin: 0; }
+.made { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px 24px; align-items: start; }
+.made > .form { margin-top: 0; }
+
 /* Schedule, plans and drill bank */
 .views { background: var(--soft); border-bottom: 1px solid var(--line); }
 .views .in { display: flex; gap: 4px; }

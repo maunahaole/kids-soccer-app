@@ -46,7 +46,8 @@ export default function Builder({ title, library, start, plans, plan: first, nam
   const save = () =>
     run(async () => {
       if (name !== undefined && !label.trim()) throw new Error('Give the plan a name.');
-      await onSave({ plan, name: label?.trim(), drills });
+      // A drill can be deleted while its period waits here.
+      await onSave({ plan, name: label?.trim(), drills: drills.map((d) => (nameOf(d) ? d : '')) });
       onDone();
     });
 
@@ -97,7 +98,7 @@ export default function Builder({ title, library, start, plans, plan: first, nam
                 className={drag?.from.key === d.key ? 'moving' : ''}
                 {...grab({ key: d.key }, () => tapDrill(d.key))}
               >
-                <Still name={d.key} />
+                <Still name={d.picture ?? d.key} />
                 {d.name}
                 {liked(d) && (
                   <span className="liked">

@@ -9,6 +9,7 @@ A free app for a kids' soccer team. Families add it to their phone's home screen
 
 Coaches manage the roster and schedule in the app, drag drills into each practice, keep favorite drills, change the weekly plans or make their own, swap players on game day, and invite families with one link.
 They can also add a roster or schedule from a PDF, Excel or Word file, photo or pasted text (see [Reading files](#reading-files)).
+And they can make new drills: describe an idea, let [Ollama](https://ollama.com) on their computer write the card, then fix it and save it to the drill bank with its own moving picture.
 Games and practices can also show up in Google Calendar or Apple Calendar.
 
 The front end is React with Vite. The backend is Django with Django REST framework. All the names in this repository are made up.
@@ -59,6 +60,21 @@ This uses [Vercel](https://vercel.com) for the app and [Neon](https://neon.com) 
 Every push to `main` updates the app and its database tables. After you change a variable, redeploy. If you add your own domain, set `ALLOWED_HOSTS` to every address the app should answer to, separated by commas.
 
 **Render instead:** choose **New > Blueprint** and pick your repository. [render.yaml](render.yaml) has the settings, including the time zone. A free app there sleeps after 15 minutes without visitors, and the next open takes about a minute.
+
+### Drill cards from Claude or OpenAI (not free)
+
+Coaches can describe a drill and have a model write its card. That is free with [Ollama](https://ollama.com), which runs on the coach's own computer and needs no key. Claude and OpenAI are extra choices that appear once you add a key. You pay them for every card.
+
+| Name | Value |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | a key from [platform.claude.com](https://platform.claude.com), for Claude |
+| `OPENAI_API_KEY` | a key from [platform.openai.com](https://platform.openai.com), for OpenAI |
+| `AI_TEAMS` | the numbers of the teams that may use the keys, such as `3` or `3,8`. A team's number is in its address: `/team/3/practices` |
+| `ANTHROPIC_MODEL`, `OPENAI_MODEL` | optional, to use another model than the app picks |
+
+Put them in Vercel for **Production**, or in `backend/.env` on your own computer. [backend/.env.example](backend/.env.example) has blank lines for them. Never put a key in a file you commit.
+
+Anyone can make an account on a public copy of the app, so online the keys work for no team until you list it in `AI_TEAMS`. Only that team's coaches can use them, up to 20 cards a day each. Set a spending limit with Claude or OpenAI too. The app sends them the coach's description and the number of players, and no names. The default Claude model needs an account that allows 30-day data retention.
 
 ### Google sign-in (free)
 

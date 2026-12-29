@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, post } from '../../api';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
-import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt } from '../../periods';
+import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt, withOwn } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
 import DayPicker from '../../parts/DayPicker';
@@ -13,12 +13,14 @@ import Problem from '../../parts/Problem';
 import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
 import { useSaved } from '../../useSaved';
+import DrillMaker from './DrillMaker';
 
 const VIEWS = { schedule: 'Schedule', plans: 'Plans', bank: 'Drill bank' };
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
 export default function Practices({ page, onChange, reload }) {
-  const { data: library, error } = useSaved('/api/library/');
+  const { data: basics, error } = useSaved('/api/library/');
+  const library = useMemo(() => basics && withOwn(basics, page), [basics, page]);
   const practices = page.events.filter((e) => e.kind === 'practice');
   const next = upcoming(practices, page.today);
   const [picked, setPicked] = useState(null);
@@ -155,44 +157,90 @@ function Bank({ library, page, onChange, reload, onMade }) {
   const favorites = page.me.favorites ?? [];
   const shown = menu(library).filter((d) => !only || only.includes(d.key));
   const coach = page.me.role === 'coach';
+  const [making, setMaking] = useState(null); // { drill } while a coach makes one, or changes that one
+  const [said, setSaid] = useState('');
+  const { busy, error, run } = useAction();
+  const make = (drill) => {
+    setSaid('');
+    setMaking({ drill });
+    scrollTo(0, 0);
+  };
+  const forget = (drill) =>
+    run(async () => {
+      await api('DELETE', `/api/drills/${drill.id}/`);
+      await reload();
+    });
   return (
     <>
-      {coach && (
-        <Builder
-          key={round}
-          title="Drill bank"
-          name="Custom plan"
-          library={library}
-          favorites={page.me.favorites}
-          drills={BLANK}
-          cancel="Start over"
-          onSave={async ({ name, drills }) => {
-            const made = await post('/api/plans/', { team: page.team.id, plan: null, name, drills });
+      {making && (
+        <DrillMaker
+          page={page}
+          drill={making.drill}
+          onSaved={async (drill) => {
             await reload();
-            onMade(`team-${made.id}`);
+            setMaking(null);
+            setSaid(`${drill.name} is in the drill bank. Drag it into a period to use it.`);
+            scrollTo(0, 0);
           }}
-          onDone={() => setRound(round + 1)}
+          onCancel={() => setMaking(null)}
         />
       )}
-      <section>
-        {!coach && <PictureParts />}
-        <h2>{coach ? 'How each drill works' : 'Drill bank'}</h2>
-        <p className="dim">Press Play on a picture to watch it move. Tap a heart to keep a drill in your favorites.</p>
-        <div className="pills" role="group" aria-label="Which drills">
-          <button aria-pressed={!only} onClick={() => setOnly(null)}>
-            All drills
+      {coach && !making && (
+        <div className="buttons newdrill">
+          <button className="btn" onClick={() => make()}>
+            + New drill
           </button>
-          <button aria-pressed={Boolean(only)} onClick={() => setOnly(favorites)}>
-            My favorites ({favorites.length})
-          </button>
+          <p role="status">{said}</p>
         </div>
-        {only && !shown.length && <p>No favorites yet. Tap the heart next to a drill’s name to add it here.</p>}
-        <div className="grid">
-          {shown.map((d) => (
-            <DrillCard key={d.key} page={page} onChange={onChange} game={details(d.key, library)} />
-          ))}
-        </div>
-      </section>
+      )}
+      <div hidden={Boolean(making)}>
+        {coach && (
+          <Builder
+            key={round}
+            title="Drill bank"
+            name="Custom plan"
+            library={library}
+            favorites={page.me.favorites}
+            drills={BLANK}
+            cancel="Start over"
+            onSave={async ({ name, drills }) => {
+              const made = await post('/api/plans/', { team: page.team.id, plan: null, name, drills });
+              await reload();
+              onMade(`team-${made.id}`);
+            }}
+            onDone={() => setRound(round + 1)}
+          />
+        )}
+        <section>
+          {!coach && <PictureParts />}
+          <h2>{coach ? 'How each drill works' : 'Drill bank'}</h2>
+          <p className="dim">Press Play on a picture to watch it move. Tap a heart to keep a drill in your favorites.</p>
+          <Problem>{error}</Problem>
+          <div className="pills" role="group" aria-label="Which drills">
+            <button aria-pressed={!only} onClick={() => setOnly(null)}>
+              All drills
+            </button>
+            <button aria-pressed={Boolean(only)} onClick={() => setOnly(favorites)}>
+              My favorites ({favorites.length})
+            </button>
+          </div>
+          {only && !shown.length && <p>No favorites yet. Tap the heart next to a drill’s name to add it here.</p>}
+          <div className="grid">
+            {shown.map((d) => (
+              <DrillCard key={d.key} page={page} onChange={onChange} game={details(d.key, library)}>
+                {coach && d.own && (
+                  <div className="buttons">
+                    <button className="plain" aria-label={`Change ${d.name}`} onClick={() => make(d.own)}>
+                      Change
+                    </button>
+                    <Sure label="Delete" warning="Delete this drill? Its periods in your plans and practices will be empty." busy={busy} onYes={() => forget(d.own)} />
+                  </div>
+                )}
+              </DrillCard>
+            ))}
+          </div>
+        </section>
+      </div>
     </>
   );
 }
@@ -335,7 +383,7 @@ function Plan({ page, onChange, plan, library, practice, onBuild, children }) {
   );
 }
 
-function DrillCard({ page, onChange, game, top, more }) {
+function DrillCard({ page, onChange, game, top, more, children }) {
   return (
     <article className="card drillcard">
       <Picture name={game.picture} label={game.name} top={top} />
@@ -359,6 +407,7 @@ function DrillCard({ page, onChange, game, top, more }) {
       )}
       {game.learning && <Learning text={game.learning} cues={game.cues} />}
       {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
+      {children}
     </article>
   );
 }
@@ -370,10 +419,12 @@ function Learning({ text, cues }) {
         <dt>What players learn</dt>
         <dd>{cap(text)}</dd>
       </div>
-      <div>
-        <dt>What they’ll hear</dt>
-        <dd>{cues.map((c) => (/^(Sharks|Minnows): /.test(c) ? `${c.replace(': ', ': “')}”` : `“${c}”`)).join(' ')}</dd>
-      </div>
+      {cues.length > 0 && (
+        <div>
+          <dt>What they’ll hear</dt>
+          <dd>{cues.map((c) => (/^(Sharks|Minnows): /.test(c) ? `${c.replace(': ', ': “')}”` : `“${c}”`)).join(' ')}</dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -384,7 +435,7 @@ function Season({ practices, at, library, planFor }) {
   if (planned.length < 2) return null;
   const here = practices[at];
   const drills = library.drills.filter((d) => d.key !== 'sideline2');
-  const used = (event, key) => drillsFor(event).some((d) => d.replace(/2$/, '') === key);
+  const used = (event, key) => drillsFor(event).some((d) => (d === 'sideline2' ? 'sideline' : d) === key);
   return (
     <section>
       <h2>Which games, which day</h2>

@@ -12,7 +12,7 @@ export class ApiError extends Error {
 // Django REST framework answers {field: [text]} or {detail: text}. django-allauth answers {errors: [{message}]}.
 function explain(status, body) {
   if (status === 429) return 'Too many tries. Please wait a minute and try again.';
-  if (status >= 500 || !body) return 'The server had a problem. Please try again.';
+  if (!body || (status >= 500 && !body.detail)) return 'The server had a problem. Please try again.';
   if (body.errors) return body.errors.map((e) => e.message).join(' ');
   if (body.detail) return body.detail;
   const text = (Array.isArray(body) ? body : Object.values(body).flat()).filter((t) => typeof t === 'string');

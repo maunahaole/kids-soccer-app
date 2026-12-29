@@ -146,7 +146,7 @@ export async function find({ sources, team, coach, today, model, signal, onStep 
   const teams = [];
   for (const [n, { source, content, pictures, schema, system }] of jobs.entries()) {
     onStep(n, jobs.length);
-    collect(found, await ask({ model, system, content, pictures, schema, signal }), { source, names, coach, today, teams });
+    collect(found, await ask({ model, system, content, pictures, schema, signal, tooLong: 'The file is too long for the model. Try only the pages for your team.' }), { source, names, coach, today, teams });
   }
   // A small model can take the names in a schedule for players.
   found.players = found.players.filter((p) => !/\d/.test(p.name) && !teams.some((t) => plain(t).includes(plain(p.name))));

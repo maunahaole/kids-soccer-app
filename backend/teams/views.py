@@ -12,12 +12,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services
+from . import drafts, services
 from .calendar import calendar_feed
-from .models import Event, Membership, Player, Team, TeamPlan, new_code
+from .models import Event, Membership, Player, Team, TeamDrill, TeamPlan, new_code
 from .serializers import (
     AttendanceInput,
     ChildrenInput,
+    DraftInput,
     EventSerializer,
     FavoriteInput,
     ImportInput,
@@ -27,8 +28,10 @@ from .serializers import (
     PlayerSerializer,
     QuarterInput,
     SnackInput,
+    TeamDrillSerializer,
     TeamPlanSerializer,
     TeamSerializer,
+    drill_keys,
 )
 
 
@@ -109,6 +112,7 @@ class TeamViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = TeamSerializer
+    throttle_scope = None
     for_families = {
         "list", "retrieve", "create", "team_page", "attendance", "snack", "children", "favorite", "leave",
     }
@@ -159,11 +163,27 @@ class TeamViewSet(viewsets.ModelViewSet):
     def favorite(self, request, pk=None):
         """Mark a drill as a favorite, or stop. Everyone keeps their own list."""
         member, data = self.member(), checked(FavoriteInput, request)
+        if data["drill"] not in drill_keys(member.team):
+            raise ValidationError("That drill isn't in the bank.")
         with transaction.atomic():  # two quick taps must not undo each other
             favorites = Membership.objects.select_for_update().get(pk=member.pk).favorites
             member.favorites = [d for d in favorites if d != data["drill"]] + [data["drill"]] * data["favorite"]
             member.save(update_fields=["favorites"])
         return self.page(member)
+
+    @action(detail=True)
+    def writer(self, request, pk=None):
+        """What a model needs to write a drill card, and which paid services this team may use."""
+        team = self.get_object()
+        return Response({"system": drafts.instructions(team), "schema": drafts.SCHEMA, "services": drafts.services_for(team)})
+
+    @action(detail=True, methods=["post"], throttle_scope="draft")
+    def draft(self, request, pk=None):
+        """Have Claude or OpenAI write a drill card. Nothing is saved: the coach checks it first."""
+        team, data = self.get_object(), checked(DraftInput, request)
+        if data["service"] not in drafts.services_for(team):
+            raise ValidationError("That isn't turned on for this team.")
+        return Response(drafts.draft(team, data["service"], data["idea"]))
 
     @action(detail=True, methods=["post"])
     def leave(self, request, pk=None):
@@ -243,6 +263,14 @@ class PlayerViewSet(CoachOnlyViewSet):
 class TeamPlanViewSet(CoachOnlyViewSet):
     model = TeamPlan
     serializer_class = TeamPlanSerializer
+
+
+class TeamDrillViewSet(CoachOnlyViewSet):
+    model = TeamDrill
+    serializer_class = TeamDrillSerializer
+
+    def perform_destroy(self, drill):
+        services.delete_drill(drill)
 
 
 class EventViewSet(CoachOnlyViewSet):
