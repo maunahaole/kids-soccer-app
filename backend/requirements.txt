@@ -1,0 +1,9 @@
+Django==6.1.4
+djangorestframework==3.18.3
+django-allauth[headless,socialaccount]==65.23.4
+django-anymail==15.3
+dj-database-url==3.2.0
+psycopg[binary]==3.3.11
+python-dotenv==1.2.5
+gunicorn==27.0.1
+whitenoise==6.12.0

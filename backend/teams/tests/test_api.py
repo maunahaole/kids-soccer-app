@@ -1,0 +1,211 @@
+from datetime import time, timedelta
+
+from allauth.account.models import EmailAddress
+from django.contrib.auth.models import User
+from django.core import mail
+from django.test import override_settings
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from teams.models import Attendance, Event, Membership, Team
+
+
+class TeamTestCase(APITestCase):
+    def setUp(self):
+        self.team = Team.objects.create(name="Sea Turtles", coach_name="Coach Sam")
+        self.players = [self.team.players.create(first_name=n) for n in ("Aria", "Beck", "Cleo", "Dash", "Ellie", "Finn")]
+        self.coach = self.add("coach", Membership.COACH)
+        self.parent = self.add("parent", Membership.FAMILY)
+        self.parent.children.set(self.players[:1])
+        self.other = self.add("other", Membership.FAMILY)
+        self.stranger = User.objects.create_user("stranger")
+        self.game = self.event(days=3)
+
+    def add(self, name, role):
+        return self.team.members.create(user=User.objects.create_user(name, first_name=name.title()), role=role)
+
+    def event(self, days, kind=Event.GAME):
+        return self.team.events.create(
+            kind=kind,
+            date=timezone.localdate() + timedelta(days=days),
+            start=time(10),
+            end=time(11),
+            location="Sample Park",
+            opponent="Sample Team",
+        )
+
+    def as_(self, who):
+        self.client.force_authenticate(getattr(who, "user", who))
+        return self.client
+
+    def act(self, who, action, data, team=None):
+        return self.as_(who).post(f"/api/teams/{(team or self.team).id}/{action}/", data, format="json")
+
+    def answer(self, who, player, status="not_coming", event=None):
+        return self.act(who, "attendance", {"event": (event or self.game).id, "player": player.id, "status": status})
+
+
+class PrivacyTests(TeamTestCase):
+    def test_a_team_is_only_for_its_members(self):
+        url = f"/api/teams/{self.team.id}/page/"
+        self.assertIn(self.client.get(url).status_code, (401, 403))
+        self.assertEqual(self.as_(self.stranger).get(url).status_code, 404)
+        self.assertEqual(self.as_(self.parent).get(url).status_code, 200)
+
+    def test_families_do_not_see_coach_details(self):
+        page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertNotIn("members", page)
+        self.assertNotIn("invite_code", page["team"])
+        self.assertNotIn("opponent", page["events"][0])
+        page = self.as_(self.coach).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertEqual(len(page["members"]), 3)
+        self.assertEqual(page["events"][0]["opponent"], "Sample Team")
+
+    def test_families_cannot_change_the_team(self):
+        client = self.as_(self.parent)
+        self.assertEqual(client.patch(f"/api/teams/{self.team.id}/", {"name": "X"}).status_code, 404)
+        self.assertEqual(client.delete(f"/api/teams/{self.team.id}/").status_code, 404)
+        self.assertEqual(client.post("/api/players/", {"team": self.team.id, "first_name": "X"}).status_code, 400)
+        self.assertEqual(client.patch(f"/api/players/{self.players[0].id}/", {"first_name": "X"}).status_code, 404)
+        self.assertEqual(client.delete(f"/api/events/{self.game.id}/").status_code, 404)
+        self.assertEqual(client.post(f"/api/events/{self.game.id}/replan/").status_code, 404)
+        self.assertEqual(self.act(self.parent, "new-link", {}).status_code, 404)
+        self.assertEqual(
+            self.act(self.parent, "member", {"member": self.parent.id, "role": "coach"}).status_code, 404
+        )
+
+    def test_a_coach_cannot_touch_another_team(self):
+        theirs = Team.objects.create(name="Other", coach_name="Coach Lee")
+        child = theirs.players.create(first_name="Gio")
+        client = self.as_(self.coach)
+        self.assertEqual(client.post("/api/players/", {"team": theirs.id, "first_name": "X"}).status_code, 400)
+        self.assertEqual(client.delete(f"/api/players/{child.id}/").status_code, 404)
+        self.assertEqual(
+            client.patch(f"/api/players/{self.players[0].id}/", {"team": theirs.id}).status_code, 400
+        )
+        self.assertEqual(self.answer(self.coach, child).status_code, 404)
+
+
+class CalendarTests(TeamTestCase):
+    def test_the_feed_has_the_schedule_and_no_names(self):
+        self.game.location = "Sample Park, Field 4; north side " + "é" * 60
+        self.game.save()
+        path = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()["team"]["calendar_path"]
+        self.client.force_authenticate(None)
+        response = self.client.get(path)
+        text = response.content.decode()
+        self.assertEqual(response["Content-Type"], "text/calendar; charset=utf-8")
+        self.assertIn("SUMMARY:Sea Turtles game", text)
+        self.assertIn("Sample Park\\, Field 4\\; north side", text.replace("\r\n ", ""))
+        self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
+        for private in ("Aria", "Parent", "Sample Team", self.team.invite_code):
+            self.assertNotIn(private, text)
+
+    def test_the_calendar_code_does_not_let_anyone_join(self):
+        response = self.as_(self.stranger).post("/api/join/", {"code": self.team.calendar_code})
+        self.assertEqual(response.status_code, 404)
+
+
+class FamilyTests(TeamTestCase):
+    def test_joining_needs_the_code_and_a_new_link_turns_off_the_old_one(self):
+        old = self.team.invite_code
+        self.assertEqual(self.as_(self.stranger).post("/api/join/", {"code": "guess"}).status_code, 404)
+        self.act(self.coach, "new-link", {})
+        self.team.refresh_from_db()
+        client = self.as_(self.stranger)
+        self.assertEqual(client.post("/api/join/", {"code": old}).status_code, 404)
+        self.assertEqual(client.post("/api/join/", {"code": self.team.invite_code}).json(), {"id": self.team.id})
+        self.assertEqual(self.team.members.get(user=self.stranger).role, Membership.FAMILY)
+
+    def test_joining_again_keeps_a_coach_a_coach(self):
+        self.as_(self.coach).post("/api/join/", {"code": self.team.invite_code})
+        self.coach.refresh_from_db()
+        self.assertTrue(self.coach.is_coach)
+
+    def test_a_family_answers_only_for_its_own_child(self):
+        page = self.answer(self.parent, self.players[0]).json()
+        self.assertEqual(page["rotation"]["games"][0]["out"], [self.players[0].id])
+        self.assertEqual(self.answer(self.parent, self.players[1]).status_code, 403)
+        self.assertEqual(self.answer(self.parent, self.players[0], "").status_code, 200)
+        self.assertFalse(Attendance.objects.exists())
+
+    def test_past_and_started_games_are_closed_to_families(self):
+        past = self.event(days=-1)
+        self.assertEqual(self.answer(self.parent, self.players[0], event=past).status_code, 400)
+        self.game.saved_quarters.create(number=1, done=True)
+        self.assertEqual(self.answer(self.parent, self.players[0]).status_code, 400)
+        self.assertEqual(self.answer(self.coach, self.players[0]).status_code, 200)
+
+    def test_only_one_family_gets_a_snack_date(self):
+        take = {"event": self.game.id, "bringing": True}
+        self.assertEqual(self.act(self.parent, "snack", take).json()["events"][0]["snack"], "Parent")
+        self.assertEqual(self.act(self.other, "snack", take).status_code, 400)
+        give_back = {**take, "bringing": False}
+        self.assertEqual(self.act(self.other, "snack", give_back).status_code, 403)
+        self.assertEqual(self.act(self.parent, "snack", give_back).json()["events"][0]["snack"], "")
+
+
+class CoachTests(TeamTestCase):
+    def quarter(self, playing, done=False, event=None):
+        return self.as_(self.coach).post(
+            f"/api/events/{(event or self.game).id}/quarter/",
+            {"number": 1, "playing": [p.id for p in playing], "done": done},
+            format="json",
+        )
+
+    def test_starting_a_team_makes_you_its_coach(self):
+        team = self.as_(self.stranger).post("/api/teams/", {"name": "Crabs", "coach_name": "Coach Jo"}).json()
+        self.assertEqual(self.client.get(f"/api/teams/{team['id']}/page/").json()["me"]["role"], "coach")
+
+    def test_a_saved_quarter_is_kept(self):
+        quarter = self.quarter(self.players[:4], done=True).json()["rotation"]["games"][0]["quarters"][0]
+        self.assertEqual(quarter["on"], [p.id for p in self.players[:4]])
+        self.assertTrue(quarter["done"])
+
+    def test_a_bad_lineup_is_refused(self):
+        self.assertEqual(self.quarter(self.players[:3]).status_code, 400)
+        self.assertEqual(self.quarter([self.players[0]] * 4).status_code, 400)
+        self.answer(self.parent, self.players[0])
+        self.assertEqual(self.quarter(self.players[:4]).status_code, 400)
+        self.assertEqual(self.quarter(self.players[:4], event=self.event(1, Event.PRACTICE)).status_code, 404)
+
+    def test_an_absence_replans_quarters_that_were_not_played(self):
+        self.quarter(self.players[:4])
+        self.answer(self.parent, self.players[0])
+        self.assertFalse(self.game.saved_quarters.exists())
+
+    def test_a_team_always_keeps_a_coach(self):
+        self.assertEqual(self.act(self.coach, "leave", {}).status_code, 400)
+        self.assertEqual(self.as_(self.coach).delete("/api/me/").status_code, 400)
+        self.act(self.coach, "member", {"member": self.other.id, "role": "coach"})
+        self.assertEqual(self.act(self.coach, "leave", {}).status_code, 204)
+
+    def test_an_event_has_to_end_after_it_starts(self):
+        response = self.as_(self.coach).patch(f"/api/events/{self.game.id}/", {"end": "09:00"})
+        self.assertEqual(response.status_code, 400)
+
+
+@override_settings(ACCOUNT_RATE_LIMITS=False)
+class AccountTests(APITestCase):
+    def post(self, path, data):
+        return self.client.post(f"/_allauth/browser/v1/auth/{path}", data, format="json")
+
+    def code(self):
+        return next(w for w in mail.outbox[-1].body.split() if len(w.replace("-", "")) >= 6 and w.isupper())
+
+    def test_sign_up_with_email_then_reset_the_password(self):
+        email = "new@example.com"
+        self.assertEqual(self.post("signup", {"email": email, "password": "blue-kite-41"}).status_code, 401)
+        self.assertIsNone(self.client.get("/api/start/").json()["me"])
+        self.assertEqual(self.post("email/verify", {"key": self.code()}).status_code, 200)
+        self.assertEqual(self.client.get("/api/start/").json()["me"]["email"], email)
+        self.assertTrue(EmailAddress.objects.get(email=email).verified)
+
+        self.client.delete("/_allauth/browser/v1/auth/session")
+        self.assertIsNone(self.client.get("/api/start/").json()["me"])
+        self.post("password/request", {"email": email})
+        self.post("password/reset", {"key": self.code(), "password": "green-kite-42"})
+        self.assertEqual(self.post("login", {"email": email, "password": "green-kite-42"}).status_code, 200)
+
+    def test_the_library_needs_no_account(self):
+        self.assertEqual(self.client.get("/api/library/").status_code, 200)

@@ -1,0 +1,117 @@
+import secrets
+
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.db.models import F, Q
+
+QUARTERS = 4
+
+
+def new_code():
+    return secrets.token_urlsafe(16)
+
+
+class Team(models.Model):
+    name = models.CharField(max_length=80)
+    coach_name = models.CharField(max_length=80)
+    contact_email = models.EmailField(blank=True)
+    players_on_field = models.PositiveSmallIntegerField(
+        default=4, validators=[MinValueValidator(1), MaxValueValidator(11)]
+    )
+    what_to_bring = models.CharField(max_length=240, blank=True)
+    # Whoever has the invite link can join and see first names and the schedule, so the code can't be guessed.
+    invite_code = models.CharField(max_length=40, unique=True, default=new_code, editable=False)
+    # The calendar link gets its own code: it is handed to Google or Apple, and must not let anyone join.
+    calendar_code = models.CharField(max_length=40, unique=True, default=new_code, editable=False)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Player(models.Model):
+    team = models.ForeignKey(Team, related_name="players", on_delete=models.CASCADE)
+    first_name = models.CharField(max_length=40, help_text="First name only. Families can see it.")
+
+    class Meta:
+        ordering = ["first_name", "id"]
+        constraints = [models.UniqueConstraint(fields=["team", "first_name"], name="one_name_per_team")]
+
+    def __str__(self):
+        return self.first_name
+
+
+class Membership(models.Model):
+    COACH, FAMILY = "coach", "family"
+    ROLES = [(COACH, "Coach"), (FAMILY, "Family")]
+
+    team = models.ForeignKey(Team, related_name="members", on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="memberships", on_delete=models.CASCADE)
+    role = models.CharField(max_length=10, choices=ROLES, default=FAMILY)
+    children = models.ManyToManyField(Player, related_name="families", blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["team", "user"], name="one_membership_per_team")]
+
+    def __str__(self):
+        return f"{self.user} in {self.team}"
+
+    @property
+    def is_coach(self):
+        return self.role == self.COACH
+
+
+class Event(models.Model):
+    GAME, PRACTICE = "game", "practice"
+    KINDS = [(GAME, "Game"), (PRACTICE, "Practice")]
+
+    team = models.ForeignKey(Team, related_name="events", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=10, choices=KINDS)
+    date = models.DateField()
+    start = models.TimeField()
+    end = models.TimeField()
+    arrive_minutes = models.PositiveSmallIntegerField(default=0, help_text="Minutes to arrive before the start.")
+    location = models.CharField(max_length=120)
+    address = models.CharField(max_length=200, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    opponent = models.CharField(max_length=80, blank=True, help_text="Only the coach sees this.")
+    plan = models.ForeignKey("library.PracticePlan", null=True, blank=True, on_delete=models.SET_NULL)
+    snack_by = models.ForeignKey(Membership, null=True, blank=True, related_name="snacks", on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["date", "start", "id"]
+        constraints = [models.CheckConstraint(condition=Q(end__gt=F("start")), name="ends_after_it_starts")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.date}"
+
+
+class Attendance(models.Model):
+    COMING, NOT_COMING = "coming", "not_coming"
+    STATUSES = [(COMING, "Coming"), (NOT_COMING, "Not coming")]
+
+    event = models.ForeignKey(Event, related_name="attendance", on_delete=models.CASCADE)
+    player = models.ForeignKey(Player, related_name="attendance", on_delete=models.CASCADE)
+    status = models.CharField(max_length=12, choices=STATUSES)
+
+    class Meta:
+        verbose_name_plural = "attendance"
+        constraints = [models.UniqueConstraint(fields=["event", "player"], name="one_answer_per_event")]
+
+
+class SavedQuarter(models.Model):
+    """A quarter the coach set by hand or already played. Every other quarter is planned from scratch."""
+
+    event = models.ForeignKey(Event, related_name="saved_quarters", on_delete=models.CASCADE)
+    number = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(QUARTERS)])
+    playing = models.ManyToManyField(Player, related_name="+")
+    present = models.ManyToManyField(Player, related_name="+")
+    done = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [models.UniqueConstraint(fields=["event", "number"], name="one_lineup_per_quarter")]

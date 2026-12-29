@@ -1,0 +1,25 @@
+# Free hosting on Render. The README walks through it.
+# The database lives at Neon, because Render deletes free databases after 30 days.
+services:
+  - type: web
+    name: team-app
+    runtime: docker
+    plan: free
+    healthCheckPath: /app.webmanifest
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: TIME_ZONE
+        value: Pacific/Honolulu
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: FROM_EMAIL
+        sync: false

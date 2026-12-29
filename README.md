@@ -1,0 +1,100 @@
+# Team App
+
+A free app for a kids' soccer team. Families add it to their phone's home screen and see:
+
+- **Games**: when to arrive, where to go, who brings the snack, and a button to say if your child is coming
+- **Practices**: nine weekly plans that teach each skill through games, with moving pictures of every drill
+- **Playing time**: who plays each quarter, shared out fairly over the whole season
+- **Skills**: eight basics step by step, and named 3v3 shapes young players can remember
+
+Coaches manage the roster and schedule in the app, swap players on game day, and invite families with one link.
+Games and practices can also show up in Google Calendar or Apple Calendar.
+
+The front end is React with Vite. The backend is Django with Django REST framework. All the names in this repository are made up.
+
+## Run it on your computer
+
+You need Python 3.12 or newer and Node 22 or newer.
+
+```sh
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+python manage.py migrate
+python manage.py seed_demo       # makes a sample team
+python manage.py runserver
+```
+
+In a second terminal:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and sign in as `coach@example.com` or `parent@example.com`. The password is `demo-pass`.
+Codes that would be emailed are printed in the Django terminal.
+
+Run the tests with `python manage.py test` in `backend`, and check the front end with `npm run lint` and `npm run build`.
+
+## Put it online for free
+
+This uses [Render](https://render.com) for the app and [Neon](https://neon.com) for the database. In December 2026 both had free plans that don't ask for a card. The database is at Neon because Render deletes free databases after 30 days.
+
+1. **Database.** Make a project at Neon and copy its connection string. It starts with `postgresql://`.
+2. **App.** In Render, choose **New > Blueprint** and pick your copy of this repository. Render reads [render.yaml](render.yaml) and asks for a few values. Paste the connection string into `DATABASE_URL`. The Google and email values can stay empty for now.
+3. **Check your time zone.** `TIME_ZONE` in `render.yaml` is `Pacific/Honolulu`. Change it if you're somewhere else.
+4. Open the address Render gives you, make an account and start your team.
+
+A free app at Render goes to sleep after 15 minutes without visitors, and the next open takes about a minute. The app shows each family their last saved copy in the meantime.
+
+### Google sign-in (free)
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of type **Web application**.
+2. Add this redirect address, with your own app's name: `https://YOUR-APP.onrender.com/accounts/google/login/callback/`
+   For your own computer, add `http://localhost:5173/accounts/google/login/callback/` too.
+3. Put the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, in Render or in `backend/.env`.
+4. Publish the consent screen, or only test users can sign in.
+
+### Email codes (free)
+
+Without email, people can still make an account with a password, but the app can't check their address and they can't reset a forgotten password. To turn it on, make a [Brevo](https://www.brevo.com) account, verify a sender, and set `BREVO_API_KEY` and `FROM_EMAIL`. If the sender is a Gmail address, Brevo swaps in one of its own, so the codes may land in spam. Your own domain fixes that.
+
+### Apple sign-in (not free)
+
+It's built in but switched off, because Apple only offers it to members of its paid developer program. To turn it on, set `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`. It hasn't been tried with a real Apple account.
+
+## Put it on a phone
+
+- **iPhone:** open the app in Safari, tap **Share**, then **Add to Home Screen**.
+- **Android:** open it in Chrome and tap **Add it** when the app offers, or use Chrome's menu.
+
+## Children's privacy
+
+- Use first names only.
+- A team can be seen only by people who joined it. The invite link lets anyone who has it join, so send it only to your families. **Manage > Make a new link** turns off an old one.
+- Families can answer only for the children they chose. A coach sees who chose which child and can remove anyone.
+- The calendar link has the schedule and places on it, but no names.
+- Never commit `backend/.env` or a database file. Both are in `.gitignore`.
+
+## How it's put together
+
+| Where | What |
+| --- | --- |
+| `backend/teams` | Teams, people, schedule, attendance, snacks and the calendar feed |
+| `backend/teams/rotation.py` | The playing time planner. It's plain Python with no Django in it |
+| `backend/library` | Drills, skills, shapes and practice plans. The words are in `content/library.json`: edit them and run `python manage.py load_library` |
+| `frontend/src/pages` | One file per screen |
+| `frontend/src/drills` | The moving pictures. `pictures.json` holds the hand-drawn pieces and where everyone runs |
+| `frontend/public/sw.js` | Lets the app open without a signal |
+
+Accounts are handled by [django-allauth](https://docs.allauth.org).
+
+## Credits
+
+The practices are based on AYSO's 2022 8U coaching manual, and the app links to AYSO's public skill videos. This project isn't made or endorsed by AYSO.
+
+The code is under the [MIT License](LICENSE). The fonts are Barlow and Excalifont, under the [SIL Open Font License](frontend/public/fonts/OFL.txt).
