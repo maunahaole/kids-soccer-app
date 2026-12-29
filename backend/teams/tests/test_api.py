@@ -3,6 +3,7 @@ from datetime import time, timedelta
 from allauth.account.models import EmailAddress
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -179,6 +180,21 @@ class CoachTests(TeamTestCase):
         self.assertEqual(self.as_(self.coach).delete("/api/me/").status_code, 400)
         self.act(self.coach, "member", {"member": self.other.id, "role": "coach"})
         self.assertEqual(self.act(self.coach, "leave", {}).status_code, 204)
+
+    def test_a_coach_can_schedule_every_practice_plan(self):
+        call_command("load_library", verbosity=0)
+        taken = self.event(days=7, kind=Event.PRACTICE)
+        first = timezone.localdate()
+        data = {"date": first, "start": "17:00", "end": "18:00", "arrive_minutes": 0, "location": "Sample Park"}
+        self.assertEqual(self.act(self.parent, "season", data).status_code, 404)
+        self.assertEqual(self.act(self.coach, "season", {**data, "end": "16:00"}).status_code, 400)
+        self.assertEqual(self.act(self.coach, "season", data).status_code, 200)
+        practices = self.team.events.filter(kind=Event.PRACTICE)
+        self.assertEqual([p.plan.week for p in practices], list(range(1, 10)))
+        self.assertEqual(practices.last().date, first + timedelta(weeks=8))
+        self.assertIn(taken, practices)  # the practice already on that day was kept
+        self.act(self.coach, "season", data)
+        self.assertEqual(practices.count(), 9)
 
     def test_an_event_has_to_end_after_it_starts(self):
         response = self.as_(self.coach).patch(f"/api/events/{self.game.id}/", {"end": "09:00"})

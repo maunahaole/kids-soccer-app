@@ -1,6 +1,10 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from library.models import PracticePlan
 
 from .models import Attendance, Event, Membership
 from .rotation import GameState, Saved, plan_season, totals
@@ -153,3 +157,17 @@ def keep_a_coach(member):
     others = Membership.objects.filter(team=member.team, role=Membership.COACH).exclude(pk=member.pk)
     if member.is_coach and not others.exists():
         raise ValidationError(f"{member.team.name} needs a coach. Make someone else a coach first, or delete the team.")
+
+
+@transaction.atomic
+def schedule_season(team, first):
+    """One practice a week from the first one's date. A practice already on that day gets the plan instead."""
+    used = team.events.filter(plan__isnull=False).values("plan")
+    for week, plan in enumerate(PracticePlan.objects.exclude(pk__in=used)):
+        date = first["date"] + timedelta(weeks=week)
+        practice = team.events.filter(kind=Event.PRACTICE, date=date, plan=None).first()
+        if practice:
+            practice.plan = plan
+            practice.save(update_fields=["plan"])
+        else:
+            Event.objects.create(**{**first, "date": date, "plan": plan})

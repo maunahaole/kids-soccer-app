@@ -178,7 +178,7 @@ td i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; bac
 
 @media (min-width: 681px) {
   .two-up { grid-template-columns: 1fr 1fr; align-items: end; }
-  .two-up > h3, .two-up > .buttons, .two-up > .problem { grid-column: 1 / -1; }
+  .two-up > h3, .two-up > p, .two-up > .buttons, .two-up > .problem { grid-column: 1 / -1; }
 }
 
 /* On a phone the tabs sit at the bottom, like in other apps. */

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
 import Attendance from '../../parts/Attendance';
 import DayPicker from '../../parts/DayPicker';
@@ -16,8 +17,9 @@ export default function Practices({ page, onChange }) {
 
   if (!practices.length)
     return (
-      <main className="in narrow">
-        <p>No practices yet.</p>
+      <main className="in">
+        {error && !library && <p role="alert">{error.message}</p>}
+        {library && <Plans library={library} page={page} />}
       </main>
     );
   const found = practices.findIndex((p) => p.id === picked);
@@ -68,6 +70,7 @@ export default function Practices({ page, onChange }) {
       </div>
       <main className="in">
         {error && !library && <p role="alert">{error.message}</p>}
+        {library && !plan && <Plans library={library} page={page} />}
         {plan && <Plan key={plan.id} plan={plan} library={library} practice={practice} />}
         {library && <Season practices={practices} at={at} library={library} planFor={planFor} />}
       </main>
@@ -75,9 +78,39 @@ export default function Practices({ page, onChange }) {
   );
 }
 
+/** Every plan, for a team with nothing scheduled or a practice without a plan. */
+function Plans({ library, page }) {
+  const [week, setWeek] = useState(library.plans[0]?.week);
+  const plan = library.plans.find((p) => p.week === week);
+  if (!plan) return null;
+  return (
+    <>
+      <section>
+        <h2>Practice plans</h2>
+        <p>
+          Pick a week to see its drills.{' '}
+          {page.me.role === 'coach' && (
+            <>
+              To put them on your schedule, go to <Link to={`/team/${page.team.id}/manage`}>Manage</Link> and press <b>Add the weekly practices</b>.
+            </>
+          )}
+        </p>
+        <div className="pills" role="group" aria-label="Pick a week">
+          {library.plans.map((p) => (
+            <button key={p.id} aria-pressed={p === plan} onClick={() => setWeek(p.week)}>
+              {p.week}. {p.skill}
+            </button>
+          ))}
+        </div>
+      </section>
+      <Plan key={plan.id} plan={plan} library={library} />
+    </>
+  );
+}
+
 /** One practice: four games of 10 minutes, a match in two halves, and a circle to finish. */
 function Plan({ plan, library, practice }) {
-  const time = (minutes) => clock(practice.start, minutes);
+  const time = (minutes) => (practice ? clock(practice.start, minutes) : minutes ? `After ${minutes} minutes` : 'Start');
   return (
     <section>
       <PictureParts />
@@ -85,7 +118,7 @@ function Plan({ plan, library, practice }) {
       <p className="dim">Every skill is taught through games of about 10 minutes, with water breaks in between. Press Play on a picture to watch it move.</p>
       <div className="grid">
         <article className="card drillcard">
-          <Picture name="field" label="Field setup" top={`Before ${time(0)}`} />
+          <Picture name="field" label="Field setup" top={practice ? `Before ${time(0)}` : 'Before practice'} />
           <h3>Field setup</h3>
           <p>The field goes up first and stays up all practice. Every game happens inside it.</p>
           <ul>
@@ -122,7 +155,7 @@ function Plan({ plan, library, practice }) {
           <p>
             <b>Setup:</b> the whole field, with the two nets.
           </p>
-          <p>Red against blue, with no goalkeepers. At {time(50)} the teams switch sides for the second half.</p>
+          <p>Red against blue, with no goalkeepers. {practice ? `At ${time(50)}` : 'Halfway through'} the teams switch sides for the second half.</p>
           <Learning text={plan.match_learning} cues={plan.match_cues} />
         </article>
         <article className="card drillcard">

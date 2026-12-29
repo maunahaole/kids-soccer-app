@@ -109,7 +109,9 @@ function Roster({ page, reload }) {
 }
 
 function Schedule({ page, reload }) {
+  const { data: library } = useSaved('/api/library/');
   const [editing, setEditing] = useState(null); // an event, {kind} for a new one, or null
+  const unused = library?.plans.filter((p) => !page.events.some((e) => e.plan === p.id)) ?? [];
   return (
     <section>
       <h2>Schedule</h2>
@@ -132,7 +134,7 @@ function Schedule({ page, reload }) {
         )}
       </ul>
       {editing && !editing.id ? (
-        <EventForm key={editing.kind} page={page} event={editing} onDone={() => setEditing(null)} reload={reload} />
+        <EventForm key={editing.season ? 'season' : editing.kind} page={page} event={editing} onDone={() => setEditing(null)} reload={reload} />
       ) : (
         <div className="buttons">
           <button className="btn" onClick={() => setEditing({ kind: 'game', arrive_minutes: 15 })}>
@@ -141,6 +143,11 @@ function Schedule({ page, reload }) {
           <button className="btn outline" onClick={() => setEditing({ kind: 'practice', arrive_minutes: 0 })}>
             Add a practice
           </button>
+          {unused.length > 1 && (
+            <button className="btn outline" onClick={() => setEditing({ kind: 'practice', arrive_minutes: 0, season: true })}>
+              Add the weekly practices
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -159,7 +166,8 @@ function EventForm({ page, event, onDone, reload }) {
     const data = { ...Object.fromEntries(new FormData(e.target)), team: page.team.id, kind: event.kind };
     if ('plan' in data) data.plan = data.plan ? Number(data.plan) : null;
     run(async () => {
-      await api(event.id ? 'PATCH' : 'POST', event.id ? `/api/events/${event.id}/` : '/api/events/', data);
+      if (event.season) await post(`/api/teams/${page.team.id}/season/`, data);
+      else await api(event.id ? 'PATCH' : 'POST', event.id ? `/api/events/${event.id}/` : '/api/events/', data);
       await reload();
       onDone();
     });
@@ -172,8 +180,9 @@ function EventForm({ page, event, onDone, reload }) {
   );
   return (
     <form className="form two-up" onSubmit={submit}>
-      <h3>{event.id ? shortDay(event.date) : game ? 'New game' : 'New practice'}</h3>
-      {field('date', 'Date', { type: 'date', required: true })}
+      <h3>{event.id ? shortDay(event.date) : event.season ? 'Weekly practices' : game ? 'New game' : 'New practice'}</h3>
+      {event.season && <p>Adds one practice a week for every practice plan you haven’t used yet. You can change or delete any of them later.</p>}
+      {field('date', event.season ? 'First practice' : 'Date', { type: 'date', required: true })}
       {field('start', 'Starts', { type: 'time', required: true })}
       {field('end', 'Ends', { type: 'time', required: true })}
       {field('arrive_minutes', 'Arrive this many minutes early', { type: 'number', min: 0, max: 120, required: true })}
@@ -181,7 +190,7 @@ function EventForm({ page, event, onDone, reload }) {
       {field('address', 'Address', { maxLength: 200 })}
       {field('note', 'Where exactly', { maxLength: 200 })}
       {game && field('opponent', 'Opponent (only coaches see this)', { maxLength: 80 })}
-      {!game && library && (
+      {!game && !event.season && library && (
         <label>
           Practice plan
           <select name="plan" defaultValue={like.plan ?? ''}>

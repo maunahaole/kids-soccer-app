@@ -166,6 +166,17 @@ class TeamViewSet(viewsets.ModelViewSet):
         member.team.save(update_fields=["invite_code", "calendar_code"])
         return self.page(member)
 
+    @action(detail=True, methods=["post"])
+    def season(self, request, pk=None):
+        """Schedule the practice plans this team hasn't used yet, one a week from the date given."""
+        member = self.member()
+        serializer = EventSerializer(
+            data={**request.data, "team": member.team_id, "kind": Event.PRACTICE}, context=self.get_serializer_context()
+        )
+        serializer.is_valid(raise_exception=True)
+        services.schedule_season(member.team, serializer.validated_data)
+        return self.page(member)
+
     @action(detail=True, methods=["post"], url_path="member")
     def change_member(self, request, pk=None):
         """Make someone a coach or a family member, or remove them."""
