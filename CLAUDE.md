@@ -1,14 +1,16 @@
 # Team App: notes for Claude Code
 
-A free app for a kids' soccer team: schedule, attendance, snacks, playing time, practices and a drill bank. [README.md](README.md) explains what it does, how to run it, how it is hosted and where the code is. This file holds what the README doesn't: how the owner wants work done, the decisions behind the app, and what is still open.
+A free app for a kids' soccer team: schedule, attendance, snacks, playing time, practices and a drill bank. [README.md](README.md) explains what it does, how to run it, how it is hosted and every setting. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design. This file holds what they don't: how the owner wants work done, the decisions behind the app, and what is still open.
 
 ## Rules
 
 - **This repository is public.** Never commit real names, emails, team codes, places, dates, sheet links, rosters or schedules, in tests and commit messages too. Everything here is about a made-up team, the Sea Turtles.
+- **`ayso_resources/` stays on the owner's computer.** It holds AYSO's manuals, which are AYSO's, and real rosters and field schedules. Git ignores it. Never commit it, and never copy names, places or the manual's sentences from it into the repository. [NOTICE](NOTICE) says how the practice library relates to the manual; keep it true when the library changes.
 - **Keys and the database address** live only in Vercel and in `backend/.env`, which git ignores. Never print, paste or commit them. `backend/.env.example` is the blank template.
-- **The repository's owner is the only author.** Commit with the owner's own git identity, using a GitHub noreply address. No co-author, session or "Generated with" lines in commits or pull requests.
-- **Every push to `main` goes live** at https://kids-soccer-app.vercel.app and changes its database. Run all the checks below first. Vercel shows on the commit whether the deploy worked.
+- **Commit as the owner**, with the owner's git identity and GitHub noreply address. The owner prefers commit messages and pull requests without co-author, session or "Generated with" lines, so leave them out. That is about a tidy history, not about hiding anything: the README's "How this was built" says the app was built with Claude Code, and must keep saying so.
+- **Every push to `main` goes live** at https://kids-soccer-app.vercel.app and changes its database. Work on a branch, run all the checks below, and merge when CI is green. Vercel doesn't wait for CI. Vercel shows on the commit whether the deploy worked.
 - **It must cost nothing to run.** Ask before adding a service, or anything past a free plan.
+- **Say what was tried.** Don't write in the README that something works on the live site, a phone or with a real key unless someone tried it. Untried things go under "Still open" here and "What has and hasn't been tried" there.
 - Setup steps for the owner: one at a time.
 
 ## Check your work
@@ -19,14 +21,25 @@ python manage.py test --parallel 4
 python manage.py makemigrations --check --dry-run
 
 cd frontend
-npm run lint && npm run build
+npm run lint && npm test && npm run build
 ```
 
-There are no browser tests in the repository. After changing a screen, run the app as the README says and try it as `coach@example.com` and as `parent@example.com`, at phone width (390 px) and on a computer. A parent must never see coach-only buttons or details.
+CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request, with the backend on PostgreSQL, plus `manage.py check --deploy` with production settings. If a setting starts to need a new variable when `DEBUG=0`, add it to that step.
+
+There are no browser tests in the repository. After changing a screen, run the app as the README says and try it as `coach@example.com` and as `parent@example.com`, at phone width (390 px) and on a computer. A parent must never see coach-only buttons or details. With `DEMO=1` in `backend/.env`, **Try the demo** on the sign-in page is a quick way to get a fresh sample team.
 
 Open it at `http://localhost:5173`. At `127.0.0.1` sign-in fails, because that address isn't trusted.
 
-If a model changes, commit its migration. Vercel runs `migrate`, `createcachetable` and `load_library` on every production deploy (`vercel.json`).
+Other commands:
+
+- `python manage.py seed_demo`: the sample team with a fixed password. `DEBUG=1` only.
+- `python manage.py purge_demo [--hours N]`: delete old demo accounts and the teams they made. Starting a demo does this too, and so does opening the app, at most once an hour.
+- `python manage.py load_library`: read `backend/library/content/library.json` into the database. It also removes what was taken out of the file.
+- Python packages: edit `backend/requirements.in`, then run the `uv pip compile` command at the top of it. Never edit `requirements.txt` by hand.
+
+If a model changes, commit its migration. Vercel runs `migrate`, `createcachetable` and `load_library` on every production deploy (`vercel.json`). The cache tables matter: with `DEBUG=0`, `cache` holds sign-in and request counts and `cache_plans` holds each team's playing time plan. They are apart so that plans can never push the counts out. `createcachetable` makes both.
+
+The app uses PostgreSQL everywhere, 15 or newer. `backend/.env` needs `DATABASE_URL` for local work too (`createdb team_app`, then the line in `.env.example`); without it Django won't start. The tests make and remove their own database, `test_team_app`.
 
 ## Decisions
 
@@ -36,19 +49,48 @@ If a model changes, commit its migration. Vercel runs `migrate`, `createcachetab
 - **Three tabs in Practices:** Schedule, Plans and Drill bank. A coach can change a weekly plan for the team only, or make a custom one.
 - **Drills** teach a skill through a game. Coaches and parents never play in them. Each says what players learn, which part of the foot to use, and what to call out. The field is 30 by 20 steps, with a net at each end and poles only at the corners. Small goals are tall cones. No heading and no slide tackles at this age.
 - **Pictures:** free play is 2v2 and must look different from the 3v3 match. A coach's own drill stores four choices (move, cones, pinnies, say), and `frontend/src/drills/make.js` draws them, so a model can't make a broken picture. The engine writes HTML, so escape any text a person or model typed.
-- **Playing time:** 4 on the field and four quarters. A missed game isn't made up later.
-- **Families** see first names only, answer only for their own children, and are never shown coach details.
+- **Playing time:** 4 on the field unless the coach changes it, and four quarters. A missed game isn't made up later. Nobody rests two quarters in a row when that can be avoided. A quarter the coach set by hand is kept until someone in it can't come or the team changes size.
+- **Families** see first names only, answer only for their own children, and are never shown coach details. A family member's pick of players counts once a coach confirms it (`Membership.confirmed`), because anyone with the invite link can join and pick. Adding a player needs the coach again.
+- **Each team has its own time zone**, taken from the coach's browser. `TIME_ZONE` is only the default.
+- **Sign-up is closed online unless it can be checked**: by an emailed code (Brevo) or by Google. `ALLOW_UNVERIFIED_SIGNUP=1` has to be asked for.
+- **The demo** gives every visitor a private sample team that is deleted after a day. A demo account never gets paid cards or email, can't be given a password or an address (`teams.accounts.guard`), and can't coach a real team. Only teams a demo account made (`Team.demo`) are deleted with it.
+- **Removing a member replaces the invite and calendar links**, so they can't rejoin with the old one.
+- **Limits on everything a person can make** (teams, players, events, drills, plans, requests a minute), so one account can't fill a free database.
 
 ## Models
 
 - **Ollama is the free default** and runs on the coach's own computer. The browser talks to it directly at `127.0.0.1:11434`, so files never reach the server, and `OLLAMA_ORIGINS` must allow the site. It doesn't work on phones or in Safari.
-- The default is `gemma4:e2b`. Its answers are rough, so the coach always checks before anything is saved. A bigger `gemma4` ran out of memory in testing.
-- **Claude and OpenAI** (`backend/teams/drafts.py`) write drill cards only, and are off without a key. Anyone can make an account on the live app, so the keys work only for teams listed in `AI_TEAMS`, with 20 cards a day for each coach. Keep both limits, keep the keys on the server, and never send players' names.
+- The default is `gemma4:e2b`. Its answers are rough, so the coach always checks before anything is saved, and rows read from a picture are always marked. A bigger `gemma4` ran out of memory in testing.
+- **Claude and OpenAI** (`backend/teams/drafts.py`) write drill cards only, and are off without a key. Online the keys work only for teams listed in `AI_TEAMS`, with 20 cards a day for the whole team, counted in the database. Demo accounts never get them. Keep those limits, keep the keys on the server, and never send players' names.
+- The default Claude model is `claude-opus-5-5`. The default OpenAI model, `gpt-6.3-astra`, and `gemma4:e2b` have not been checked against the providers' current lists.
 
 ## Still open
 
-- Google sign-in needs its keys (README, "Google sign-in").
-- Email codes need Brevo (README, "Email codes"). Until then nobody can reset a forgotten password.
-- Never tried for real: Google sign-in, a real iPhone, Ollama from the live address, Claude or OpenAI with a real key.
+For the owner to do:
+
+- Set `DEMO=1` on Vercel, then put the live address and screenshots in the README where it says OWNER.
+- Choose how people sign up on the live site: Brevo, Google, `ALLOW_UNVERIFIED_SIGNUP=1`, or `SIGNUP=closed`. With none of them, nobody new can make an account. Until Brevo is set, nobody can reset a forgotten password.
+- Set `TIME_ZONE` on Vercel if it isn't, and check the time zone of any team that already exists (**Manage > Team details**): existing teams were given the server's zone.
+- Set `VITE_CONTACT` on Vercel if the Privacy page should say who to write to.
+- Fill in "Author" in the README, or decide to leave it out.
 - The owner may want the app on a subdomain of their own site. Add it to `ALLOWED_HOSTS`.
-- Don't invite families until the owner has tried the app.
+
+Never tried for real:
+
+- Everything on the `pre-launch-fixes` branch in a browser: the demo button and note, closed sign-up, the Privacy page, the time zone choice, "Change players", "Confirm" and the two waiting notices on Games, the sign-in wording when only Google can make accounts, the notice after removing someone, the import example, the snack schedule on Games. It was checked with tests, lint, a build and `curl`.
+- Google sign-in, Brevo email, a real iPhone or Android phone, Ollama from the live address, Claude or OpenAI with a real key.
+- CI on GitHub. The test suite passes on PostgreSQL 17 locally.
+- Render, and building the Docker image.
+
+Known gaps in the code:
+
+- `vercel.json` sends every unknown address to `index.html`, built files too. A missing file under `/assets/` should answer 404. Needs a Vercel preview deploy to check.
+- A family member who adds a second player can't answer for the first one either until a coach confirms again: there is one flag for the whole pick, not one per child.
+- Without Brevo nobody can change their email address (`teams.accounts.guard` refuses, because the new one couldn't be checked). The app has no screen for it anyway.
+- Nothing runs on a timer, so on a site nobody opens, expired demo rows stay stored until someone does.
+- Stopping a paid draft ends the coach's wait, but the card may still be written, paid for and counted.
+- A change to a team at every limit at once (30 players, 200 games, 11 on the field) takes about 2 seconds to replan.
+- The daily card count and `seed_demo` use the server's date, not the team's.
+- No notice is shown at the moment a hand-set lineup is dropped. The screens say when that happens.
+
+Don't invite families until the owner has tried the app.
