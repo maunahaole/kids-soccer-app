@@ -34,16 +34,5 @@ export function details(key, library, plan) {
   return { ...drill, picture: key, learning: usual?.learning, cues: usual?.cues };
 }
 
-/** Periods in a row with the same drill become one longer one: [{ key, from, to }]. Period 0 stays on its own. */
-export function blocks(drills) {
-  const out = [];
-  drills.forEach((key, n) => {
-    const last = out.at(-1);
-    if (last && last.key === key && last.from > 0) last.to = n;
-    else out.push({ key, from: n, to: n });
-  });
-  return out.filter((b) => b.key);
-}
-
 /** Minutes after the start when a period begins. */
 export const startsAt = (n) => (n < 8 ? (n - 1) * 10 : 62);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
-import { blocks, details, drillsOf, planDrills, startsAt } from '../../periods';
+import { details, drillsOf, planDrills, startsAt } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
 import DayPicker from '../../parts/DayPicker';
@@ -130,18 +130,17 @@ function Plans({ library, page }) {
 /** One practice, period by period. Without a practice it shows the plan with minutes instead of times. */
 function Plan({ plan, library, practice, onBuild }) {
   const drills = practice ? drillsOf(practice, plan) : planDrills(plan);
-  const when = (from, to = from) => {
-    const label = from === to ? `Period ${from}` : `Periods ${from} to ${to}`;
-    if (!practice) return label;
-    return from ? `${label}, ${clock(practice.start, startsAt(from))}` : `${label}, before ${clock(practice.start)}`;
+  const when = (n) => {
+    if (!practice) return `Period ${n}`;
+    return `Period ${n}, ${n ? clock(practice.start, startsAt(n)) : `before ${clock(practice.start)}`}`;
   };
-  const cards = blocks(drills);
-  const card = ({ key, from, to }) => {
+  const card = (n) => {
+    const key = drills[n];
     const game = details(key, library, plan);
     if (!game) return null;
     return (
-      <article className="card drillcard" key={from}>
-        <Picture name={game.picture} label={game.name} top={when(from, to)} />
+      <article className="card drillcard" key={n}>
+        <Picture name={game.picture} label={game.name} top={when(n)} />
         <h3>{game.name}</h3>
         {game.setup && (
           <p>
@@ -150,7 +149,7 @@ function Plan({ plan, library, practice, onBuild }) {
         )}
         <p>
           {game.how}
-          {key === 'match' && to > from && ' The teams switch sides halfway through.'}
+          {key === 'match' && n > 1 && drills[n - 1] === key && ' The teams switch sides for the second half.'}
         </p>
         {game.today && (
           <p>
@@ -185,10 +184,10 @@ function Plan({ plan, library, practice, onBuild }) {
             <li>Red and blue pinnies</li>
           </ul>
         </article>
-        {cards.filter((b) => b.from === 0).map(card)}
+        {card(0)}
       </div>
       <h3 className="part">Practice</h3>
-      <div className="grid">{cards.filter((b) => b.from > 0).map(card)}</div>
+      <div className="grid">{[1, 2, 3, 4, 5, 6].map(card)}</div>
       <h3 className="part">After practice</h3>
       <div className="grid">
         <article className="card drillcard">
