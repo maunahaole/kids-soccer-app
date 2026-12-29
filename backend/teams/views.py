@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from . import services
 from .calendar import calendar_feed
-from .models import Event, Membership, Player, Team, new_code
+from .models import Event, Membership, Player, Team, TeamPlan, new_code
 from .serializers import (
     AttendanceInput,
     ChildrenInput,
@@ -25,6 +25,7 @@ from .serializers import (
     PlayerSerializer,
     QuarterInput,
     SnackInput,
+    TeamPlanSerializer,
     TeamSerializer,
 )
 
@@ -206,6 +207,11 @@ class CoachOnlyViewSet(
 class PlayerViewSet(CoachOnlyViewSet):
     model = Player
     serializer_class = PlayerSerializer
+
+
+class TeamPlanViewSet(CoachOnlyViewSet):
+    model = TeamPlan
+    serializer_class = TeamPlanSerializer
 
 
 class EventViewSet(CoachOnlyViewSet):

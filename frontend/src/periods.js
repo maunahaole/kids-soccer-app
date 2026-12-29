@@ -9,16 +9,30 @@ export const EXTRAS = [
   },
 ];
 
-const EMPTY = ['free', '', '', '', '', 'match', 'match'];
+export const BLANK = ['free', '', '', '', '', '', ''];
 
 /** The menu a coach picks from. */
 export const menu = (library) => [...library.drills, ...EXTRAS];
 
-/** The plan's own drills, one for each period from 0 to 6. */
-export const planDrills = (plan) => (plan ? ['free', ...plan.activities.map((a) => a.drill), 'match', 'match'] : EMPTY);
+/** Every plan this team can use: the weekly ones, with the team's own versions, then its custom ones. */
+export function plansOf(page, library) {
+  const ours = page.plans ?? [];
+  return [
+    ...library.plans.map((p) => {
+      const own = ours.find((o) => o.plan === p.id);
+      return { ...p, key: `week-${p.id}`, title: `${p.week}. ${p.skill}`, own, drills: own?.drills ?? ['free', ...p.activities.map((a) => a.drill), 'match', 'match'] };
+    }),
+    ...ours.filter((o) => !o.plan).map((o) => ({ key: `team-${o.id}`, title: o.name, skill: o.name, activities: [], own: o, custom: true, drills: o.drills })),
+  ];
+}
 
-/** What a practice does: the coach's own picks, or its plan. Null when it has neither. */
-export const drillsOf = (event, plan) => (event.drills?.length ? event.drills : plan ? planDrills(plan) : null);
+/** What to save on a practice so that it uses this plan. */
+export const choiceOf = (plan) => ({ plan: plan && !plan.custom ? plan.id : null, team_plan: plan?.custom ? plan.own.id : null });
+
+export const planOf = (event, plans) => plans.find((p) => p.key === (event.team_plan ? `team-${event.team_plan}` : `week-${event.plan}`));
+
+/** What a practice does: the coach's own picks for that day, or its plan. Null when it has neither. */
+export const drillsOf = (event, plan) => (event.drills?.length ? event.drills : (plan?.drills ?? null));
 
 /** Everything to show about one drill. A week's plan can give it a new title, picture or twist. */
 export function details(key, library, plan) {

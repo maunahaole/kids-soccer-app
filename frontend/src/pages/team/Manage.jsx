@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router';
 import { api, post } from '../../api';
 import { hours, shortDay } from '../../dates';
 import Problem from '../../parts/Problem';
+import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
+import { choiceOf, planOf, plansOf } from '../../periods';
 import { useSession } from '../../session';
 import { useSaved } from '../../useSaved';
 
@@ -159,12 +161,20 @@ function EventForm({ page, event, onDone, reload }) {
   const { busy, error, run } = useAction();
   const game = event.kind === 'game';
   // A new day starts from the last one like it, since the place and time are often the same.
-  const like = event.id ? event : { ...page.events.filter((e) => e.kind === event.kind).at(-1), date: '', opponent: '', plan: null, ...event };
+  const like = event.id ? event : { ...page.events.filter((e) => e.kind === event.kind).at(-1), date: '', opponent: '', ...event };
+
+  const plans = library ? plansOf(page, library) : [];
+  const now = event.id && planOf(event, plans);
 
   const submit = (e) => {
     e.preventDefault();
     const data = { ...Object.fromEntries(new FormData(e.target)), team: page.team.id, kind: event.kind };
-    if ('plan' in data) data.plan = data.plan ? Number(data.plan) : null;
+    if ('choice' in data) {
+      const { choice } = data;
+      delete data.choice;
+      // A different plan brings its own drills. The same one keeps any the coach changed for the day.
+      if (choice !== (now?.key ?? '')) Object.assign(data, choiceOf(plans.find((p) => p.key === choice)), { drills: [] });
+    }
     run(async () => {
       if (event.season) await post(`/api/teams/${page.team.id}/season/`, data);
       else await api(event.id ? 'PATCH' : 'POST', event.id ? `/api/events/${event.id}/` : '/api/events/', data);
@@ -193,11 +203,11 @@ function EventForm({ page, event, onDone, reload }) {
       {!game && !event.season && library && (
         <label>
           Practice plan
-          <select name="plan" defaultValue={like.plan ?? ''}>
+          <select name="choice" defaultValue={now?.key ?? ''}>
             <option value="">None</option>
-            {library.plans.map((p) => (
-              <option key={p.id} value={p.id}>
-                Week {p.week}: {p.skill}
+            {plans.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.title}
               </option>
             ))}
           </select>
@@ -330,35 +340,5 @@ function Settings({ page, reload }) {
         </div>
       </form>
     </section>
-  );
-}
-
-/** A button that asks once more before it does something that can't be undone. */
-function Sure({ label, warning, busy, onYes }) {
-  const [asking, setAsking] = useState(false);
-  if (!asking)
-    return (
-      <button type="button" className="plain" disabled={busy} onClick={() => setAsking(true)}>
-        {label}
-      </button>
-    );
-  return (
-    <span className="sure" role="group" aria-label={label}>
-      <span>{warning}</span>
-      <button
-        type="button"
-        className="btn danger"
-        disabled={busy}
-        onClick={() => {
-          setAsking(false);
-          onYes();
-        }}
-      >
-        {label}
-      </button>
-      <button type="button" className="plain" onClick={() => setAsking(false)}>
-        Cancel
-      </button>
-    </span>
   );
 }

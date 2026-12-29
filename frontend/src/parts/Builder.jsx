@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
 import { clock } from '../dates';
-import { drillsOf, menu, planDrills, startsAt } from '../periods';
+import { BLANK, menu, startsAt } from '../periods';
 import { PictureParts, Still } from './Picture';
 import Problem from './Problem';
 import { useAction } from './useAction';
@@ -9,11 +8,14 @@ import { useAction } from './useAction';
 const PARTS = { 0: 'Before practice', 1: 'Practice', 7: 'After practice' }; // the heading above a period
 const EDGE = 130; // how close to the top or bottom a drag starts to scroll the page
 
-/** A coach drags drills from the menu into the periods. Tapping a drill and then a period does the same. */
-export default function Builder({ practice, library, reload, onDone }) {
-  const planOf = (id) => library.plans.find((p) => p.id === id);
-  const [planId, setPlanId] = useState(practice.plan);
-  const [drills, setDrills] = useState(() => drillsOf(practice, planOf(practice.plan)) ?? planDrills(null));
+/**
+ * A coach drags drills from the menu into the periods. Tapping a drill and then a period does the same.
+ * With `plans` it changes one practice, which can start from any plan. With `name` it changes a custom plan.
+ */
+export default function Builder({ title, library, start, plans, plan: first, name, drills: before, onSave, onDone }) {
+  const [plan, setPlan] = useState(first);
+  const [label, setLabel] = useState(name);
+  const [drills, setDrills] = useState(before);
   const [picked, setPicked] = useState(null); // { key } from the menu, or { slot }
   const [said, setSaid] = useState('');
   const { busy, error, run } = useAction();
@@ -41,9 +43,8 @@ export default function Builder({ practice, library, reload, onDone }) {
   };
   const save = () =>
     run(async () => {
-      const same = planId && drills.join() === planDrills(planOf(planId)).join();
-      await api('PATCH', `/api/events/${practice.id}/`, { plan: planId, drills: same ? [] : drills });
-      await reload();
+      if (name !== undefined && !label.trim()) throw new Error('Give the plan a name.');
+      await onSave({ plan, name: label?.trim(), drills });
       onDone();
     });
 
@@ -54,26 +55,34 @@ export default function Builder({ practice, library, reload, onDone }) {
   return (
     <section className="builder">
       <PictureParts />
-      <h2>Build this practice</h2>
-      <label>
-        Start from a plan
-        <select
-          value={planId ?? ''}
-          onChange={(e) => {
-            const id = Number(e.target.value) || null;
-            setPlanId(id);
-            setDrills(planDrills(planOf(id)));
-            setPicked(null);
-          }}
-        >
-          <option value="">No plan</option>
-          {library.plans.map((p) => (
-            <option key={p.id} value={p.id}>
-              Week {p.week}: {p.skill}
-            </option>
-          ))}
-        </select>
-      </label>
+      <h2>{title}</h2>
+      {name !== undefined && (
+        <label>
+          Name
+          <input value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+      )}
+      {plans && (
+        <label>
+          Start from a plan
+          <select
+            value={plan?.key ?? ''}
+            onChange={(e) => {
+              const next = plans.find((p) => p.key === e.target.value);
+              setPlan(next);
+              setDrills(next?.drills ?? BLANK);
+              setPicked(null);
+            }}
+          >
+            <option value="">Blank, pick your own</option>
+            {plans.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="bench">
         <div className="menu">
           <p>{hint}</p>
@@ -95,7 +104,7 @@ export default function Builder({ practice, library, reload, onDone }) {
         <ol className="periods">
           {drills.map((key, n) => (
             <li key={n} data-slot={n} data-part={PARTS[n]} className={drag?.over === n ? 'over' : ''}>
-              <Period n={n} practice={practice} />
+              <Period n={n} start={start} />
               <button
                 type="button"
                 className={`slot${key ? '' : ' empty'}${drag?.from.slot === n ? ' moving' : ''}`}
@@ -124,11 +133,11 @@ export default function Builder({ practice, library, reload, onDone }) {
             </li>
           ))}
           <li data-part={PARTS[7]}>
-            <Period n={7} practice={practice} />
+            <Period n={7} start={start} />
             <span className="fixed">Cool-down and chat, 2 minutes</span>
           </li>
           <li>
-            <Period n={8} practice={practice} />
+            <Period n={8} start={start} />
             <span className="fixed">Cleanup</span>
           </li>
         </ol>
@@ -136,7 +145,7 @@ export default function Builder({ practice, library, reload, onDone }) {
       <Problem>{error}</Problem>
       <div className="buttons">
         <button className="btn" disabled={busy} onClick={save}>
-          Save practice
+          Save
         </button>
         <button className="plain" onClick={onDone}>
           Cancel
@@ -154,11 +163,15 @@ export default function Builder({ practice, library, reload, onDone }) {
   );
 }
 
-function Period({ n, practice }) {
+function Period({ n, start }) {
+  let time = n < 7 ? '10 min' : '2 min';
+  if (n === 8) time = 'Last';
+  if (start) time = clock(start, startsAt(n));
+  if (n === 0) time = 'Before';
   return (
     <span className="when">
       <b>{n}</b>
-      <small>{n ? clock(practice.start, startsAt(n)) : 'Before'}</small>
+      <small>{time}</small>
     </span>
   );
 }

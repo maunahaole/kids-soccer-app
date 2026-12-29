@@ -7,7 +7,7 @@ A free app for a kids' soccer team. Families add it to their phone's home screen
 - **Playing time**: who plays each quarter, shared out fairly over the whole season
 - **Skills**: eight basics step by step, and named 3v3 shapes young players can remember
 
-Coaches manage the roster and schedule in the app, drag drills into each practice, swap players on game day, and invite families with one link.
+Coaches manage the roster and schedule in the app, drag drills into each practice, change the weekly plans or make their own, swap players on game day, and invite families with one link.
 Games and practices can also show up in Google Calendar or Apple Calendar.
 
 The front end is React with Vite. The backend is Django with Django REST framework. All the names in this repository are made up.

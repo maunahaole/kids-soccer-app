@@ -78,6 +78,7 @@ def team_page(member):
                 "address": e.address,
                 "note": e.note,
                 "plan": e.plan_id,
+                "team_plan": e.team_plan_id,
                 "drills": e.drills,
                 "snack": person(e.snack_by) if e.snack_by else "",
                 "snack_is_mine": e.snack_by_id == member.id,
@@ -86,6 +87,7 @@ def team_page(member):
             }
             for e in events
         ],
+        "plans": [{"id": p.id, "plan": p.plan_id, "name": p.name, "drills": p.drills} for p in team.plans.all()],
         "rotation": build_rotation(team, players, events),
         "today": timezone.localdate(),
     }
@@ -168,7 +170,8 @@ def schedule_season(team, first):
         date = first["date"] + timedelta(weeks=week)
         practice = team.events.filter(kind=Event.PRACTICE, date=date, plan=None).first()
         if practice:
-            practice.plan = plan
-            practice.save(update_fields=["plan"])
+            if not practice.team_plan and not practice.drills:  # otherwise the coach already picked
+                practice.plan = plan
+                practice.save(update_fields=["plan"])
         else:
             Event.objects.create(**{**first, "date": date, "plan": plan})

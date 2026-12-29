@@ -8,6 +8,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from library.models import PracticePlan
 from teams.models import Attendance, Event, Membership, Team
 
 
@@ -208,6 +209,32 @@ class CoachTests(TeamTestCase):
         page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
         self.assertEqual(next(e for e in page["events"] if e["id"] == practice.id)["drills"], drills)
         self.assertEqual(save(self.coach, []), 200)
+
+    def test_a_coach_makes_plans_for_the_team(self):
+        call_command("load_library", verbosity=0)
+        favorites = PracticePlan.objects.last().id
+        drills = ["free", "gate", "pin", "steal", "yard", "match", "match"]
+        post = lambda who, **data: self.as_(who).post(  # noqa: E731
+            "/api/plans/", {"team": self.team.id, "drills": drills, **data}, format="json"
+        )
+        self.assertEqual(post(self.parent, name="Ours").status_code, 400)
+        self.assertEqual(post(self.coach).status_code, 400)  # a custom plan needs a name
+        self.assertEqual(post(self.coach, name="Ours", drills=["nothing"] * 7).status_code, 400)
+        custom = post(self.coach, name="Ours").json()["id"]
+        first = post(self.coach, plan=favorites).json()["id"]
+        self.assertEqual(post(self.coach, plan=favorites, drills=[""] * 7).json()["id"], first)
+        self.assertEqual(self.as_(self.parent).delete(f"/api/plans/{custom}/").status_code, 404)
+
+        practice = self.event(days=7, kind=Event.PRACTICE)
+        url = f"/api/events/{practice.id}/"
+        other = Team.objects.create(name="Other", coach_name="Coach Kim").plans.create(name="Theirs", drills=drills)
+        self.assertEqual(self.as_(self.coach).patch(url, {"team_plan": other.id}).status_code, 400)
+        self.assertEqual(self.as_(self.coach).patch(url, {"team_plan": custom}).status_code, 200)
+        page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertEqual([p["name"] for p in page["plans"]], ["Ours", ""])
+        self.assertEqual(self.as_(self.coach).delete(f"/api/plans/{custom}/").status_code, 204)
+        practice.refresh_from_db()
+        self.assertIsNone(practice.team_plan)
 
     def test_an_event_has_to_end_after_it_starts(self):
         response = self.as_(self.coach).patch(f"/api/events/{self.game.id}/", {"end": "09:00"})

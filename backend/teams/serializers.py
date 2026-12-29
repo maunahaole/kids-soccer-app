@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from library.models import Drill
 
-from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Membership, Player, Team
+from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Membership, Player, Team, TeamPlan
 
 
 class OwnTeamMixin:
@@ -36,6 +36,38 @@ class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
         fields = ["id", "team", "first_name"]
 
 
+def check_drills(drills):
+    if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
+        raise serializers.ValidationError(f"Send one drill for each of the {PERIODS} periods.")
+    known = {"", FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
+    if not known.issuperset(drills):
+        raise serializers.ValidationError("That drill isn't in the menu.")
+    return drills
+
+
+class TeamPlanSerializer(OwnTeamMixin, serializers.ModelSerializer):
+    class Meta:
+        model = TeamPlan
+        fields = ["id", "team", "plan", "name", "drills"]
+        validators = []  # the view replaces an earlier version instead
+
+    def validate_drills(self, drills):
+        return check_drills(drills)
+
+    def validate(self, data):
+        if not self.instance and not data.get("plan") and not data.get("name"):
+            raise serializers.ValidationError({"name": "Give the plan a name."})
+        if self.instance:
+            data.pop("plan", None)  # a version stays with its weekly plan
+        return data
+
+    def create(self, data):
+        if not data.get("plan"):
+            return super().create(data)
+        team, plan = data.pop("team"), data.pop("plan")
+        return TeamPlan.objects.update_or_create(team=team, plan=plan, defaults=data)[0]
+
+
 class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
     class Meta:
         model = Event
@@ -52,20 +84,17 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
             "note",
             "opponent",
             "plan",
+            "team_plan",
             "drills",
         ]
 
     def validate_drills(self, drills):
-        if drills == []:
-            return drills
-        if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
-            raise serializers.ValidationError(f"Send one drill for each of the {PERIODS} periods.")
-        known = {"", FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
-        if not known.issuperset(drills):
-            raise serializers.ValidationError("That drill isn't in the menu.")
-        return drills
+        return drills if drills == [] else check_drills(drills)
 
     def validate(self, data):
+        team_plan = data.get("team_plan")
+        if team_plan and team_plan.team != (data.get("team") or self.instance.team):
+            raise serializers.ValidationError({"team_plan": "That isn't your team's plan."})
         start = data.get("start") or self.instance.start
         end = data.get("end") or self.instance.end
         if end <= start:

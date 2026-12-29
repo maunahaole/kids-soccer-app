@@ -7,6 +7,7 @@ router = DefaultRouter()
 router.include_root_view = False
 router.register("teams", views.TeamViewSet, basename="team")
 router.register("players", views.PlayerViewSet, basename="player")
+router.register("plans", views.TeamPlanViewSet, basename="plan")
 router.register("events", views.EventViewSet, basename="event")
 
 urlpatterns = [

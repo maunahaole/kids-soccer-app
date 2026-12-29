@@ -70,6 +70,24 @@ class Membership(models.Model):
         return self.role == self.COACH
 
 
+class TeamPlan(models.Model):
+    """A practice plan a coach made: the team's own version of a weekly plan, or a custom one from scratch."""
+
+    team = models.ForeignKey(Team, related_name="plans", on_delete=models.CASCADE)
+    plan = models.ForeignKey(
+        "library.PracticePlan", null=True, blank=True, on_delete=models.CASCADE, help_text="The weekly plan it changes."
+    )
+    name = models.CharField(max_length=60, blank=True, help_text="Only for a custom plan.")
+    drills = models.JSONField(help_text="A drill's key for each period, 0 to 6.")
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["team", "plan"], name="one_version_per_plan")]
+
+    def __str__(self):
+        return self.name or str(self.plan)
+
+
 class Event(models.Model):
     GAME, PRACTICE = "game", "practice"
     KINDS = [(GAME, "Game"), (PRACTICE, "Practice")]
@@ -85,6 +103,7 @@ class Event(models.Model):
     note = models.CharField(max_length=200, blank=True)
     opponent = models.CharField(max_length=80, blank=True, help_text="Only the coach sees this.")
     plan = models.ForeignKey("library.PracticePlan", null=True, blank=True, on_delete=models.SET_NULL)
+    team_plan = models.ForeignKey(TeamPlan, null=True, blank=True, related_name="events", on_delete=models.SET_NULL)
     drills = models.JSONField(
         default=list, blank=True, help_text="A drill's key for each period, 0 to 6. Empty means the plan's own drills."
     )
