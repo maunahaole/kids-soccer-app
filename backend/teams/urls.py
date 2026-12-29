@@ -13,6 +13,7 @@ router.register("events", views.EventViewSet, basename="event")
 
 urlpatterns = [
     path("start/", views.StartView.as_view(), name="start"),
+    path("demo/", views.DemoView.as_view(), name="demo"),
     path("me/", views.MeView.as_view(), name="me"),
     path("join/", views.JoinView.as_view(), name="join"),
     path("calendar/<str:code>.ics", views.CalendarView.as_view(), name="calendar"),

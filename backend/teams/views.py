@@ -1,20 +1,22 @@
 from django.conf import settings
-from django.contrib.auth import logout
+from django.contrib.auth import login, logout
 from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from . import drafts, services
+from . import demo, drafts, services
+from .accounts import client_ip
 from .calendar import calendar_feed
-from .models import Event, Membership, Player, Team, TeamDrill, TeamPlan, new_code
+from .models import Demo, Event, Membership, Player, Team, TeamDrill, TeamPlan, new_code
 from .serializers import (
     AttendanceInput,
     ChildrenInput,
@@ -46,6 +48,7 @@ def me(user):
     return {
         "name": user.first_name,
         "email": user.email,
+        "demo": demo.is_demo(user),
         "teams": [{"id": m.team_id, "name": m.team.name, "role": m.role} for m in teams],
     }
 
@@ -57,13 +60,58 @@ class StartView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        demo.purge_hourly()
+        providers = list(settings.SOCIALACCOUNT_PROVIDERS)
         return Response(
             {
                 "me": me(request.user) if request.user.is_authenticated else None,
-                "providers": list(settings.SOCIALACCOUNT_PROVIDERS),
+                "providers": providers,
                 "email_works": settings.EMAIL_WORKS,
+                # Making an account with a password, and with Google or Apple. Each can be open without the other.
+                "signup_open": settings.SIGNUP_OPEN,
+                "provider_signup_open": settings.SIGNUP == "open" and bool(providers),
+                "demo": settings.DEMO,
             }
         )
+
+
+class DemoThrottle(SimpleRateThrottle):
+    """A few sample teams an hour for one visitor's address. Nobody is signed in yet, so the address is all there is."""
+
+    scope = "demo"
+
+    def get_cache_key(self, request, view):
+        return f"throttle-demo-{client_ip(request)}"
+
+
+class DemoFull(APIException):
+    status_code = 503
+    default_detail = "Lots of people are trying the demo right now. Try again in a while."
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class DemoView(APIView):
+    """Try the app without signing up: a throwaway account with its own sample team, deleted a day later.
+
+    Off unless DEMO=1. It doesn't go through sign-up, so it works while sign-up is closed.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [DemoThrottle]
+
+    def post(self, request):
+        if not settings.DEMO:
+            raise NotFound
+        if request.user.is_authenticated:
+            raise ValidationError("Sign out first to try the demo.")
+        demo.purge()
+        if Demo.objects.count() >= settings.MAX_DEMO_ACCOUNTS:
+            raise DemoFull
+        zone = request.data.get("time_zone") if isinstance(request.data, dict) else None
+        user, team = demo.start(zone)
+        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+        request.session[demo.SESSION] = True
+        return Response({"me": me(user), "team": team.id}, status=status.HTTP_201_CREATED)
 
 
 class MeView(APIView):
@@ -105,14 +153,24 @@ class CalendarView(APIView):
         return HttpResponse(calendar_feed(team), content_type="text/calendar; charset=utf-8")
 
 
-class TeamViewSet(viewsets.ModelViewSet):
+class CreateThrottleMixin:
+    """Making new things has its own, tighter rate."""
+
+    throttle_scope = None
+
+    def get_throttles(self):
+        if self.action == "create":
+            self.throttle_scope = "create"
+        return super().get_throttles()
+
+
+class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
     """The teams you belong to. Families can read their team page and answer for their own children.
 
     Each action that changes a team answers with the fresh team page.
     """
 
     serializer_class = TeamSerializer
-    throttle_scope = None
     for_families = {
         "list", "retrieve", "create", "team_page", "attendance", "snack", "children", "favorite", "leave",
     }
@@ -125,8 +183,17 @@ class TeamViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         with transaction.atomic():
-            team = serializer.save()
+            team = serializer.save(demo=demo.is_demo(self.request.user))
             team.members.create(user=self.request.user, role=Membership.COACH)
+
+    def perform_destroy(self, team):
+        team_id = team.id
+        team.delete()
+        services.forget_rotation([team_id])
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            services.fit_lineups(serializer.save())  # in case the number on the field changed
 
     def member(self):
         return self.get_object().members.select_related("team", "user").get(user=self.request.user)
@@ -155,8 +222,10 @@ class TeamViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def children(self, request, pk=None):
-        member = self.member()
-        member.children.set(member.team.players.filter(pk__in=checked(ChildrenInput, request)["children"]))
+        """Say which players are your children. A coach can also change this for another member."""
+        member, data = self.member(), checked(ChildrenInput, request)
+        other = get_object_or_404(member.team.members, pk=data.get("member", member.pk))
+        services.set_children(member, other, list(member.team.players.filter(pk__in=data["children"])))
         return self.page(member)
 
     @action(detail=True, methods=["post"])
@@ -175,21 +244,22 @@ class TeamViewSet(viewsets.ModelViewSet):
     def writer(self, request, pk=None):
         """What a model needs to write a drill card, and which paid services this team may use."""
         team = self.get_object()
-        return Response({"system": drafts.instructions(team), "schema": drafts.SCHEMA, "services": drafts.services_for(team)})
+        return Response(
+            {"system": drafts.instructions(team), "schema": drafts.SCHEMA, "services": drafts.services_for(team, request.user)}
+        )
 
-    @action(detail=True, methods=["post"], throttle_scope="draft")
+    @action(detail=True, methods=["post"])
     def draft(self, request, pk=None):
         """Have Claude or OpenAI write a drill card. Nothing is saved: the coach checks it first."""
         team, data = self.get_object(), checked(DraftInput, request)
-        if data["service"] not in drafts.services_for(team):
+        if data["service"] not in drafts.services_for(team, request.user):
             raise ValidationError("That isn't turned on for this team.")
+        drafts.count_one(team)
         return Response(drafts.draft(team, data["service"], data["idea"]))
 
     @action(detail=True, methods=["post"])
     def leave(self, request, pk=None):
-        member = self.member()
-        services.keep_a_coach(member)
-        member.delete()
+        services.leave(self.member())
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], url_path="new-link")
@@ -205,6 +275,8 @@ class TeamViewSet(viewsets.ModelViewSet):
     def season(self, request, pk=None):
         """Schedule the practice plans this team hasn't used yet, one a week from the date given."""
         member = self.member()
+        if not isinstance(request.data, dict):
+            raise ValidationError("Send the first practice's day, times and place.")
         serializer = EventSerializer(
             data={**request.data, "team": member.team_id, "kind": Event.PRACTICE}, context=self.get_serializer_context()
         )
@@ -212,7 +284,7 @@ class TeamViewSet(viewsets.ModelViewSet):
         services.schedule_season(member.team, serializer.validated_data)
         return self.page(member)
 
-    @action(detail=True, methods=["post"], url_path="import")
+    @action(detail=True, methods=["post"], url_path="import", throttle_scope="import")
     def add_many(self, request, pk=None):
         """Add the players and days a coach checked, all of them or none."""
         member, data = self.member(), checked(ImportInput, request)
@@ -227,6 +299,7 @@ class TeamViewSet(viewsets.ModelViewSet):
                     problem = next(iter(serializer.errors.values()))[0]
                     raise ValidationError(f"{name or 'One row'}: {problem}")
                 serializer.save()
+            services.fit_lineups(member.team)
         return self.page(member)
 
     @action(detail=True, methods=["post"], url_path="member")
@@ -234,17 +307,15 @@ class TeamViewSet(viewsets.ModelViewSet):
         """Make someone a coach or a family member, or remove them."""
         member, data = self.member(), checked(MemberInput, request)
         other = get_object_or_404(member.team.members, pk=data["member"])
-        if other.pk == member.pk:
-            raise PermissionDenied("Ask another coach to change your own role.")
-        if data["role"] == "remove":
-            other.delete()
-        else:
-            other.role = data["role"]
-            other.save(update_fields=["role"])
-        return self.page(member)
+        links_changed = services.change_member(member, other, data["role"])
+        # After a removal the old invite and calendar links are off. The page has the new ones.
+        return Response(
+            {**services.team_page(member), "links_changed": links_changed}, headers={"Cache-Control": "private, no-store"}
+        )
 
 
 class CoachOnlyViewSet(
+    CreateThrottleMixin,
     mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet
 ):
     model = None
@@ -256,8 +327,19 @@ class CoachOnlyViewSet(
 
 
 class PlayerViewSet(CoachOnlyViewSet):
+    """Lineups set by hand are checked again whenever the roster changes."""
+
     model = Player
     serializer_class = PlayerSerializer
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        services.fit_lineups(serializer.save().team)
+
+    @transaction.atomic
+    def perform_destroy(self, player):
+        player.delete()
+        services.fit_lineups(player.team)
 
 
 class TeamPlanViewSet(CoachOnlyViewSet):

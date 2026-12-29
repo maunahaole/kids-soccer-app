@@ -1,4 +1,5 @@
 // What to ask the model, and how to check what it says.
+import { checkAsks } from './limits';
 import { ask } from './ollama';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -142,6 +143,7 @@ export async function find({ sources, team, coach, today, model, signal, onStep 
       return p.pictures || TIME.test(p.content) ? [players, dates] : [players];
     });
   });
+  checkAsks(jobs.length);
   const found = { players: [], events: [], weekly: [], unnamed: sources.filter((s) => s.text.trim() && !mentions(s.text, names)).map((s) => s.name) };
   const teams = [];
   for (const [n, { source, content, pictures, schema, system }] of jobs.entries()) {
@@ -154,9 +156,14 @@ export async function find({ sources, team, coach, today, model, signal, onStep 
   return found;
 }
 
-/** Adds one answer to what was found. `source` is missing for a picture, which can't be checked this way. */
+/**
+ * Adds one answer to what was found. `source` is the file's own words, and is missing for a picture or a scanned page.
+ * Nothing read from a picture can be checked against the file, so every such row is marked `picture` and `unsure`.
+ */
 export function collect(found, answer, { source, names, coach, today, teams }) {
-  const list = (name) => (Array.isArray(answer[name]) ? answer[name] : []);
+  const picture = !source;
+  // Only whole entries. A model can leave a null or a bare word in a list.
+  const list = (name) => (Array.isArray(answer?.[name]) ? answer[name].filter((e) => e && typeof e === 'object') : []);
   // Only words that are really in the file. Anything else was made up.
   const say = (v, most) => {
     const said = typeof v === 'string' ? v.trim().slice(0, most) : '';
@@ -171,7 +178,7 @@ export function collect(found, answer, { source, names, coach, today, teams }) {
     if (found.players.some((o) => plain(o.name) === plain(name) && plain(o.last) === plain(p.last_name))) continue;
     // Two players with the same first name: add the start of the last name to tell them apart.
     const twin = found.players.some((o) => plain(o.name) === plain(name));
-    found.players.push({ name: twin && p.last_name ? `${name} ${p.last_name[0]}` : name, last: String(p.last_name), unsure: !say(name) });
+    found.players.push({ name: twin && p.last_name ? `${name} ${p.last_name[0]}` : name, last: String(p.last_name), unsure: picture || !say(name), picture });
   }
 
   for (const e of list('dated')) {
@@ -181,7 +188,8 @@ export function collect(found, answer, { source, names, coach, today, teams }) {
     teams.push(...sides.filter(Boolean));
     if (event.kind === 'game' && others.length > 1) continue; // two other teams
     if (!event.date || !event.start || event.start === '00:00' || event.date < `${Number(today.slice(0, 4)) - 1}` || event.date > `${Number(today.slice(0, 4)) + 3}`) continue;
-    event.unsure = !written(event.date);
+    event.unsure = picture || !written(event.date);
+    event.picture = picture;
     if (found.events.some((o) => o.kind === event.kind && o.date === event.date && o.start === event.start)) continue;
     found.events.push(event);
   }
@@ -189,12 +197,13 @@ export function collect(found, answer, { source, names, coach, today, teams }) {
   for (const w of list('weekly')) {
     if (!DAYS.includes(w.weekday)) continue;
     const [first, last] = [date(w.first_date), date(w.last_date)].map((d) => (d && written(d) ? d : ''));
-    const every = { weekday: w.weekday, first, last: last > first ? last : '', ...where(w), unsure: Boolean(source) && !source.toLowerCase().includes(w.weekday.slice(0, 3).toLowerCase()) };
+    if (source && !source.toLowerCase().includes(w.weekday.slice(0, 3).toLowerCase())) continue; // a day the file never names
+    const every = { weekday: w.weekday, first, last: last > first ? last : '', ...where(w), unsure: picture, picture };
     if (every.start && !found.weekly.some((o) => o.weekday === every.weekday && o.start === every.start)) found.weekly.push(every);
   }
   // The same practices listed both ways: the weekly line is enough once it has its dates, and not needed otherwise.
   const same = (w) => (e) => e.kind === 'practice' && DAYS[weekday(e.date)] === w.weekday && e.start === w.start;
-  found.weekly = found.weekly.filter((w) => !w.unsure && ((w.first && w.last) || !found.events.some(same(w))));
+  found.weekly = found.weekly.filter((w) => (w.first && w.last) || !found.events.some(same(w)));
   for (const w of found.weekly) found.events = found.events.filter((e) => !same(w)(e));
 
   function where(e) {

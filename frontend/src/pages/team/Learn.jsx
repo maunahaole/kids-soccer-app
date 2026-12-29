@@ -90,6 +90,9 @@ export default function Learn() {
           </div>
         </section>
       )}
+      <section>
+        <p className="dim">This app isn’t made or endorsed by AYSO. The videos it links to are AYSO’s own.</p>
+      </section>
     </main>
   );
 }

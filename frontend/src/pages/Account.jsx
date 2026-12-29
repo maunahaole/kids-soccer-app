@@ -26,7 +26,7 @@ export default function Account() {
             });
           }}
         >
-          <p>Signed in as {me.email}</p>
+          <p>{me.demo ? 'You’re using a demo account. It is deleted after a day.' : `Signed in as ${me.email}`}</p>
           <label>
             Your first name
             <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} />
@@ -70,6 +70,9 @@ export default function Account() {
         <section>
           <h2>Delete your account</h2>
           <p>This removes your name, email and answers about who your children are. It can’t be undone.</p>
+          <p>
+            <Link to="/privacy">What this app stores, and who sees it</Link>
+          </p>
           {sure ? (
             <button
               className="btn danger"

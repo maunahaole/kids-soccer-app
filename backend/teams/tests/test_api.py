@@ -1,31 +1,37 @@
-from datetime import time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import patch
 
 from allauth.account.models import EmailAddress
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.cache import caches
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from library.models import PracticePlan
+from teams import services
 from teams.models import Attendance, Event, Membership, Team
 
 
 class TeamTestCase(APITestCase):
     def setUp(self):
+        for name in caches:  # request rates and playing time plans are kept there, and tests reuse the same numbers
+            caches[name].clear()
         self.team = Team.objects.create(name="Sea Turtles", coach_name="Coach Sam")
         self.players = [self.team.players.create(first_name=n) for n in ("Aria", "Beck", "Cleo", "Dash", "Ellie", "Finn")]
         self.coach = self.add("coach", Membership.COACH)
-        self.parent = self.add("parent", Membership.FAMILY)
+        self.parent = self.add("parent", Membership.FAMILY, confirmed=True)  # the coach agreed that Aria is theirs
         self.parent.children.set(self.players[:1])
         self.other = self.add("other", Membership.FAMILY)
         self.stranger = User.objects.create_user("stranger")
         self.game = self.event(days=3)
 
-    def add(self, name, role):
-        return self.team.members.create(user=User.objects.create_user(name, first_name=name.title()), role=role)
+    def add(self, name, role, **more):
+        user = User.objects.create_user(name, first_name=name.title())
+        return self.team.members.create(user=user, role=role, **more)
 
     def event(self, days, kind=Event.GAME):
         return self.team.events.create(
@@ -104,6 +110,41 @@ class CalendarTests(TeamTestCase):
         for private in ("Aria", "Parent", "Sample Team", self.team.invite_code):
             self.assertNotIn(private, text)
 
+    @override_settings(TIME_ZONE="Pacific/Honolulu")
+    def test_times_are_in_the_team_s_own_time_zone_not_the_server_s(self):
+        self.team.time_zone = "America/New_York"
+        self.team.save()
+        self.team.events.all().delete()
+        for day in (date(2026, 7, 4), date(2026, 12, 5)):  # summer time, then winter time
+            self.team.events.create(kind=Event.GAME, date=day, start=time(10), end=time(11, 30), location="Sample Park")
+        text = self.client.get(f"/api/calendar/{self.team.calendar_code}.ics").content.decode()
+        self.assertIn("DTSTART:20260704T140000Z\r\nDTEND:20260704T153000Z", text)
+        self.assertIn("DTSTART:20261205T150000Z\r\nDTEND:20261205T163000Z", text)
+
+    def test_a_day_is_over_when_it_is_over_where_the_team_plays(self):
+        self.game.date = date(2026, 7, 3)
+        self.game.save()
+        # 03:00 in London on the 4th: still the evening of the 3rd in Honolulu, already the 4th in Tokyo.
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 7, 4, 3, tzinfo=UTC)):
+            for zone, today, answer in (("Pacific/Honolulu", "2026-07-03", 200), ("Asia/Tokyo", "2026-07-04", 400)):
+                Team.objects.filter(pk=self.team.pk).update(time_zone=zone)
+                page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
+                self.assertEqual((page["today"], page["team"]["time_zone"]), (today, zone))
+                self.assertEqual(self.answer(self.parent, self.players[0]).status_code, answer)
+                snack = self.act(self.parent, "snack", {"event": self.game.id, "bringing": True})
+                self.assertEqual(snack.status_code, answer)
+
+    def test_a_coach_sets_the_team_s_time_zone(self):
+        client = self.as_(self.stranger)
+        new = {"name": "Crabs", "coach_name": "Coach Jo"}
+        # The server's, when none is sent.
+        self.assertEqual(client.post("/api/teams/", new).json()["time_zone"], settings.TIME_ZONE)
+        team = client.post("/api/teams/", {**new, "time_zone": "America/Chicago"}).json()
+        self.assertEqual(team["time_zone"], "America/Chicago")
+        for wrong in ("Mars/Olympus", "../../etc/passwd", "localtime"):
+            self.assertEqual(client.patch(f"/api/teams/{team['id']}/", {"time_zone": wrong}).status_code, 400, wrong)
+        self.assertEqual(client.patch(f"/api/teams/{team['id']}/", {"time_zone": "Asia/Tokyo"}).status_code, 200)
+
     def test_the_calendar_code_does_not_let_anyone_join(self):
         response = self.as_(self.stranger).post("/api/join/", {"code": self.team.calendar_code})
         self.assertEqual(response.status_code, 404)
@@ -149,12 +190,15 @@ class FamilyTests(TeamTestCase):
 
 
 class CoachTests(TeamTestCase):
-    def quarter(self, playing, done=False, event=None):
+    def quarter(self, playing, done=False, event=None, number=1):
         return self.as_(self.coach).post(
             f"/api/events/{(event or self.game).id}/quarter/",
-            {"number": 1, "playing": [p.id for p in playing], "done": done},
+            {"number": number, "playing": [p.id for p in playing], "done": done},
             format="json",
         )
+
+    def saved(self):
+        return list(self.game.saved_quarters.values_list("number", flat=True))
 
     def test_starting_a_team_makes_you_its_coach(self):
         team = self.as_(self.stranger).post("/api/teams/", {"name": "Crabs", "coach_name": "Coach Jo"}).json()
@@ -176,6 +220,73 @@ class CoachTests(TeamTestCase):
         self.quarter(self.players[:4])
         self.answer(self.parent, self.players[0])
         self.assertFalse(self.game.saved_quarters.exists())
+
+    def test_an_absence_keeps_the_lineups_that_player_was_not_in(self):
+        self.quarter(self.players[:4], number=1)
+        self.quarter(self.players[2:], number=2)
+        self.quarter(self.players[:4], number=3, done=True)
+        page = self.answer(self.coach, self.players[0]).json()
+        self.assertEqual(self.saved(), [2, 3])  # the played quarter is history, and stays
+        second = page["rotation"]["games"][0]["quarters"][1]
+        self.assertEqual((second["on"], second["rest"]), ([p.id for p in self.players[2:]], [self.players[1].id]))
+        self.answer(self.coach, self.players[0], "coming")
+        page = self.answer(self.coach, self.players[0], "").json()
+        self.assertEqual(self.saved(), [2, 3])
+        # Back at the game, so resting in the quarter that was set without them.
+        self.assertEqual(page["rotation"]["games"][0]["quarters"][1]["rest"], [p.id for p in self.players[:2]])
+
+    def test_a_lineup_that_is_too_small_once_someone_is_back_is_planned_again(self):
+        for player in self.players[3:]:
+            self.answer(self.coach, player)
+        self.quarter(self.players[:3])
+        self.answer(self.coach, self.players[5], "coming")
+        self.assertEqual(self.saved(), [])
+
+    def test_lineups_follow_the_roster_and_the_number_on_the_field(self):
+        client = self.as_(self.coach)
+        self.quarter(self.players[:4], number=1)
+        self.quarter(self.players[2:], number=2)
+        client.delete(f"/api/players/{self.players[5].id}/")
+        self.assertEqual(self.saved(), [1])
+        client.post("/api/players/", {"team": self.team.id, "first_name": "Gus"})
+        client.patch(f"/api/teams/{self.team.id}/", {"name": "Sea Turtles 2"})
+        self.assertEqual(self.saved(), [1])
+        quarter = client.get(f"/api/teams/{self.team.id}/page/").json()["rotation"]["games"][0]["quarters"][0]
+        self.assertEqual(len(quarter["on"] + quarter["rest"]), 6)  # the new player rests in the saved quarter
+        client.patch(f"/api/teams/{self.team.id}/", {"players_on_field": 5})
+        self.assertEqual(self.saved(), [])
+        games = client.get(f"/api/teams/{self.team.id}/page/").json()["rotation"]["games"]
+        self.assertEqual({len(q["on"]) for q in games[0]["quarters"]}, {5})
+
+    def test_the_season_is_planned_again_only_when_something_changed(self):
+        url = f"/api/teams/{self.team.id}/page/"
+        with patch("teams.services.plan_season", wraps=services.plan_season) as plan:
+            first = self.as_(self.coach).get(url).json()["rotation"]
+            self.assertEqual(self.as_(self.parent).get(url).json()["rotation"], first)
+            self.act(self.parent, "snack", {"event": self.game.id, "bringing": True})
+            self.assertEqual(plan.call_count, 1)
+            out = self.answer(self.parent, self.players[0]).json()["rotation"]
+            self.assertEqual((plan.call_count, out["games"][0]["out"]), (2, [self.players[0].id]))
+            self.quarter(self.players[1:5])
+            self.assertEqual(plan.call_count, 3)
+            changes = (
+                lambda: self.client.delete(f"/api/players/{self.players[5].id}/"),
+                lambda: self.client.patch(f"/api/teams/{self.team.id}/", {"players_on_field": 3}),
+                lambda: self.event(days=10),
+            )
+            for count, change in enumerate(changes, 4):
+                change()
+                self.client.get(url)
+                self.client.get(url)
+                self.assertEqual(plan.call_count, count)
+
+    def test_a_plan_is_kept_apart_from_the_sign_in_counts_and_goes_with_its_team(self):
+        client, key = self.as_(self.coach), f"rotation-{self.team.id}"
+        client.get(f"/api/teams/{self.team.id}/page/")
+        self.assertIsNotNone(caches["plans"].get(key))
+        self.assertIsNone(caches["default"].get(key))
+        self.assertEqual(client.delete(f"/api/teams/{self.team.id}/").status_code, 204)
+        self.assertIsNone(caches["plans"].get(key))
 
     def test_a_team_always_keeps_a_coach(self):
         self.assertEqual(self.act(self.coach, "leave", {}).status_code, 400)

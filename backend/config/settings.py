@@ -46,6 +46,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "teams.accounts.guard",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -66,19 +67,37 @@ TEMPLATES = [
     },
 ]
 
-# SQLite for development. Set DATABASE_URL to use Postgres.
-if ON_VERCEL and not os.getenv("DATABASE_URL"):
-    raise ImproperlyConfigured("Set DATABASE_URL in Vercel. Files don't last there, so SQLite would lose everything.")
+# PostgreSQL everywhere, on a laptop too, so that what passes here behaves the same where the app is hosted.
+if not os.getenv("DATABASE_URL"):
+    raise ImproperlyConfigured("Set DATABASE_URL to a PostgreSQL address. The README says how to make a local database.")
 DATABASES = {
     "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
         conn_health_checks=True,
         disable_server_side_cursors=True,  # Neon's pooled address doesn't support them
     )
 }
-if ON_VERCEL:
-    # Vercel can run several copies of the app, so they count sign-in attempts together.
-    CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cache"}}
+# Sign-in attempts and request rates are counted in the default cache. Each team's playing time plan is kept in
+# "plans", a cache of its own: a full cache throws rows away without asking whose they are, and plans must never
+# push out the counts that stop password guessing.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "default"},
+    "plans": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "plans"},
+}
+if not DEBUG:
+    # In the database, several copies of the app count together and a restart doesn't forget.
+    # createcachetable makes both tables. Django's own limit is 300 rows, which a busy day would fill.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "cache",
+            "OPTIONS": {"MAX_ENTRIES": 20000},
+        },
+        "plans": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "cache_plans",
+            "OPTIONS": {"MAX_ENTRIES": 1000},
+        },
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": f"django.contrib.auth.password_validation.{name}"}
@@ -103,7 +122,24 @@ if FRONTEND.is_dir():
 
 # The browser app and the API share one address. In development Vite forwards the API calls.
 CSRF_TRUSTED_ORIGINS = ["http://localhost:5173"] if DEBUG else [f"https://{h}" for h in ALLOWED_HOSTS]
+# Vite gives built files a new name whenever they change, so browsers may keep them for good.
+def WHITENOISE_IMMUTABLE_FILE_TEST(path, url):
+    return url.startswith("/assets/")
+
+
+WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
+
 if not DEBUG:
+    # Django only shows errors on the console while DEBUG is on. Hosts keep what is written to stderr,
+    # so warnings and the full traceback of every error go there.
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"plain": {"format": "%(levelname)s %(name)s: %(message)s"}},
+        "handlers": {"stderr": {"class": "logging.StreamHandler", "formatter": "plain"}},
+        "root": {"handlers": ["stderr"], "level": "WARNING"},
+        "loggers": {"django": {"handlers": ["stderr"], "level": "INFO", "propagate": False}},
+    }
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True
     SECURE_REDIRECT_EXEMPT = [r"^app\.webmanifest$"]  # the host's health check
@@ -117,17 +153,45 @@ REST_FRAMEWORK = {
     # Everything needs an account unless a view says otherwise.
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"join": "10/min", "draft": "20/day"},
+    # Everyone signed in gets the "user" rate. Making things and importing files have tighter ones.
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.UserRateThrottle",
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "user": "120/min", "join": "10/min", "create": "30/min", "import": "6/min", "demo": "10/hour",
+    },
 }
+
+
+def _number(name, default):
+    return int(os.getenv(name) or default)
+
+
+# How much one team or person can hold. A free database and a small server stay usable for everyone.
+MAX_TEAMS_PER_COACH = _number("MAX_TEAMS_PER_COACH", 10)
+MAX_PLAYERS_PER_TEAM = _number("MAX_PLAYERS_PER_TEAM", 30)
+MAX_EVENTS_PER_TEAM = _number("MAX_EVENTS_PER_TEAM", 200)
+MAX_DRILLS_PER_TEAM = _number("MAX_DRILLS_PER_TEAM", 50)
+MAX_PLANS_PER_TEAM = _number("MAX_PLANS_PER_TEAM", 30)
+# A family member picks their own children. A coach can pick more for them.
+MAX_CHILDREN_PER_FAMILY = _number("MAX_CHILDREN_PER_FAMILY", 4)
+
+# DEMO=1 adds "Try the demo": a visitor gets a throwaway account and their own copy of the sample team, with no
+# sign-up. Each visit makes two accounts (the visitor and a made-up parent), deleted after DEMO_HOURS.
+DEMO = os.getenv("DEMO", "0") == "1"
+DEMO_HOURS = _number("DEMO_HOURS", 24)
+MAX_DEMO_ACCOUNTS = _number("MAX_DEMO_ACCOUNTS", 400)
 
 # Claude and OpenAI can write drill cards too. Each use costs the owner of the key money, so they stay off without a key,
 # and online only the teams listed in AI_TEAMS can use them.
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
-ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL") or "claude-opus-5-6"
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL") or "claude-opus-5-5"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL") or "gpt-6.3-astra"
 AI_TEAMS = {int(n) for n in os.getenv("AI_TEAMS", "").replace(",", " ").split() if n.isdigit()}
+# Paid cards a team may ask for in one day, counted in the database so a restart doesn't forget.
+DRAFTS_PER_TEAM_PER_DAY = _number("DRAFTS_PER_TEAM_PER_DAY", 20)
 
 # Email. Free hosts often block mail ports, so this uses Brevo's web API.
 BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
@@ -140,8 +204,15 @@ elif DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 else:
     EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
-# Without email, people can still sign up, but nobody can reset a forgotten password on their own.
 EMAIL_WORKS = DEBUG or bool(BREVO_API_KEY)
+# Who may make an account. SIGNUP=closed turns it off for everyone. Otherwise signing up with a password needs
+# working email, so an address is checked with a code before it is used and a forgotten password can be reset.
+# ALLOW_UNVERIFIED_SIGNUP=1 lets people sign up without that check, which you have to ask for.
+SIGNUP = (os.getenv("SIGNUP") or "open").strip().lower()
+if SIGNUP not in ("open", "closed"):
+    raise ImproperlyConfigured("SIGNUP must be open or closed.")
+ALLOW_UNVERIFIED_SIGNUP = os.getenv("ALLOW_UNVERIFIED_SIGNUP", "0") == "1"
+SIGNUP_OPEN = SIGNUP == "open" and (EMAIL_WORKS or ALLOW_UNVERIFIED_SIGNUP)
 
 # Accounts, by django-allauth. Codes instead of links: a link in an email would open the
 # browser, not the app on the home screen.
@@ -159,8 +230,12 @@ ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = EMAIL_WORKS
 ACCOUNT_EMAIL_VERIFICATION_SUPPORTS_RESEND = EMAIL_WORKS
 ACCOUNT_PASSWORD_RESET_BY_CODE_ENABLED = True
 ACCOUNT_PASSWORD_RESET_BY_CODE_TIMEOUT = 15 * 60
+# Asking to reset the password of an address with no account sends nothing. The answer is the same either way,
+# so nobody learns who has an account, and the site can't be used to mail strangers.
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
 ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 ACCOUNT_ADAPTER = "teams.accounts.AccountAdapter"
+SOCIALACCOUNT_ADAPTER = "teams.accounts.SocialAccountAdapter"
 # The header your host puts the visitor's address in, used to slow down password guessing.
 CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER") or ("X-Real-IP" if ON_VERCEL else "")
 

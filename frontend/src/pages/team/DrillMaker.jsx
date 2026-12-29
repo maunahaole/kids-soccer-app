@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, post } from '../../api';
-import { CONES, MOVES, PINNIES, made } from '../../drills/make';
+import { EMPTY, MOST, tidy } from '../../drills/card';
+import { CONES, MOVES, PINNIES, made, whole } from '../../drills/make';
 import { ask } from '../../import/ollama';
 import OllamaHelp from '../../parts/OllamaHelp';
 import Picture, { PictureParts } from '../../parts/Picture';
@@ -9,40 +10,13 @@ import { useAction } from '../../parts/useAction';
 import { useOllama } from '../../parts/useOllama';
 
 const PAID = { claude: 'Claude', openai: 'OpenAI' };
-const EMPTY = { name: '', setup: '', how: '', learning: '', cues: ['', '', ''], picture: { move: 'around', cones: 'none', pinnies: 'one', say: '' } };
-const MOST = { name: 60, setup: 300, how: 700, learning: 160, cue: 80, say: 28 };
 
 // Not for young children, whatever the model says.
 const RISKY = /\b(head (the|a|it|that)|headed|headers?|heading(?! (home|back|for|to)))\b|forehead|slid(e|ing)[ -]tackl/i;
 
-/** Text that fits, cut after a whole sentence or else a whole word. */
-function fit(value, most) {
-  const text = typeof value === 'string' ? value.replace(/[*_#`]+/g, '').replace(/\s+/g, ' ').trim() : '';
-  if (text.length <= most) return text;
-  const start = text.slice(0, most);
-  const end = Math.max(...['. ', '! ', '? '].map((s) => start.lastIndexOf(s)));
-  return end > most / 3 ? start.slice(0, end + 1) : start.replace(/\s+\S*$/, '');
-}
-
-/** A model's answer as a card that can be saved. */
-function tidy(answer) {
-  const cues = Array.isArray(answer.cues) ? answer.cues.map((c) => fit(c, MOST.cue).replace(/^["“]|["”]$/g, '')).filter(Boolean) : [];
-  const { move, cones, pinnies, say } = answer.picture ?? {};
-  const card = { cues: [0, 1, 2].map((n) => cues[n] ?? '') };
-  for (const field of ['name', 'setup', 'how', 'learning']) card[field] = fit(answer[field], MOST[field]);
-  if (!card.name || !card.how) throw new Error('The model’s answer didn’t make sense. Try again.');
-  card.picture = {
-    move: move in MOVES ? move : EMPTY.picture.move,
-    cones: cones in CONES ? cones : EMPTY.picture.cones,
-    pinnies: pinnies in PINNIES ? pinnies : EMPTY.picture.pinnies,
-    say: fit(say, MOST.say).replace(/^["“]|["”]$/g, ''),
-  };
-  return card;
-}
-
 /** A coach makes a drill card: a model writes it from an idea, or the coach does. The coach checks it before it's saved. */
 export default function DrillMaker({ page, drill, onSaved, onCancel }) {
-  const [card, setCard] = useState(drill && { ...drill, cues: [0, 1, 2].map((n) => drill.cues[n] ?? '') });
+  const [card, setCard] = useState(drill && { ...drill, picture: whole(drill.picture), cues: [0, 1, 2].map((n) => drill.cues[n] ?? '') });
   const [version, setVersion] = useState(0); // counts what a model wrote
   return (
     <section className="maker">
@@ -89,9 +63,8 @@ function Writer({ page, again, onCard, onSelf, onCancel }) {
       if (!idea.trim()) throw new Error('Describe your drill first.');
       if (writer !== 'ollama') {
         setStep(`${PAID[writer]} is writing…`);
-        const answer = await post(`${url}/draft/`, { service: writer, idea }).catch((e) => {
-          throw e.status === 429 ? new Error('That’s all the cards for today. Try again tomorrow, or use Ollama.') : e;
-        });
+        // The signal lets Stop end the wait at once. The server may still finish the card it had begun, and count it.
+        const answer = await post(`${url}/draft/`, { service: writer, idea }, { signal });
         if (!signal.aborted) onCard(tidy(answer));
         return;
       }

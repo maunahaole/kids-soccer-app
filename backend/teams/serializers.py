@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 
 from library.models import Drill
@@ -17,6 +18,12 @@ class OwnTeamMixin:
         return team
 
 
+def check_room(rows, most, message):
+    """Refuse a new row once a team or person holds as many as the settings allow."""
+    if rows.count() >= most:
+        raise serializers.ValidationError(message)
+
+
 class TeamSerializer(serializers.ModelSerializer):
     class Meta:
         model = Team
@@ -27,13 +34,36 @@ class TeamSerializer(serializers.ModelSerializer):
             "contact_email",
             "players_on_field",
             "what_to_bring",
+            "time_zone",
         ]
+
+    def validate(self, data):
+        if not self.instance:
+            most = settings.MAX_TEAMS_PER_COACH
+            coaching = self.context["request"].user.memberships.filter(role=Membership.COACH)
+            check_room(coaching, most, f"You can coach {most} teams. Delete one you don't need first.")
+        return data
 
 
 class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
     class Meta:
         model = Player
         fields = ["id", "team", "first_name"]
+        validators = []  # validate says it in plain words instead
+
+    def validate(self, data):
+        team = data.get("team") or self.instance.team
+        name = data.get("first_name")
+        if not self.instance:
+            most = settings.MAX_PLAYERS_PER_TEAM
+            check_room(team.players, most, f"A team can have {most} players. Remove one first.")
+        # Lineups show first names only, so two players with one name couldn't be told apart.
+        same = team.players.filter(first_name__iexact=name).exclude(pk=getattr(self.instance, "pk", None))
+        if name and same.exists():
+            raise serializers.ValidationError(
+                f"There is already a {same[0].first_name} on this team. Add a last initial, like {name} B."
+            )
+        return data
 
 
 def drill_keys(team):
@@ -62,6 +92,18 @@ class TeamDrillSerializer(OwnTeamMixin, serializers.ModelSerializer):
         model = TeamDrill
         fields = ["id", "key", "team", "name", "setup", "how", "learning", "cues", "picture"]
 
+    def validate(self, data):
+        if not self.instance:
+            most = settings.MAX_DRILLS_PER_TEAM
+            check_room(data["team"].drills, most, f"A team can have {most} drills of its own. Delete one first.")
+        if "picture" in data:
+            # A change to one part of the picture keeps the other parts. The front end needs all four to draw it.
+            picture = {**(self.instance.picture if self.instance else {}), **data["picture"]}
+            if set(picture) != set(PictureSerializer().fields):
+                raise serializers.ValidationError({"picture": "Send the whole picture: move, cones, pinnies and say."})
+            data["picture"] = picture
+        return data
+
     def create(self, data):
         return TeamDrill.objects.create(**data)
 
@@ -85,6 +127,9 @@ class TeamPlanSerializer(OwnTeamMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({"name": "Give the plan a name."})
         if self.instance:
             data.pop("plan", None)  # a version stays with its weekly plan
+        elif not (data.get("plan") and data["team"].plans.filter(plan=data["plan"]).exists()):  # that one is replaced
+            most = settings.MAX_PLANS_PER_TEAM
+            check_room(data["team"].plans, most, f"A team can have {most} plans of its own. Delete one first.")
         return data
 
     def create(self, data):
@@ -114,8 +159,17 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
             "drills",
         ]
 
+    def validate_date(self, date):
+        # Far-off years can't be turned into calendar times, and nobody plans a game for them.
+        if not 2000 <= date.year <= 2100:
+            raise serializers.ValidationError("Pick a year between 2000 and 2100.")
+        return date
+
     def validate(self, data):
         team = data.get("team") or self.instance.team
+        if not self.instance:
+            most = settings.MAX_EVENTS_PER_TEAM
+            check_room(team.events, most, f"A team can have {most} games and practices. Delete old ones first.")
         if data.get("drills", []) != []:
             check_drills(data["drills"], team)
         team_plan = data.get("team_plan")
@@ -126,6 +180,11 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
         if end <= start:
             raise serializers.ValidationError({"end": "It has to end after it starts."})
         return data
+
+
+def an_id():
+    """A row's number. Anything bigger can't be looked up in the database."""
+    return serializers.IntegerField(min_value=1, max_value=2**31 - 1)
 
 
 class FavoriteInput(serializers.Serializer):
@@ -144,28 +203,30 @@ class ImportInput(serializers.Serializer):
 
 
 class AttendanceInput(serializers.Serializer):
-    event = serializers.IntegerField()
-    player = serializers.IntegerField()
+    event = an_id()
+    player = an_id()
     status = serializers.ChoiceField(choices=Attendance.STATUSES, allow_blank=True)
 
 
 class SnackInput(serializers.Serializer):
-    event = serializers.IntegerField()
+    event = an_id()
     bringing = serializers.BooleanField()
 
 
 class QuarterInput(serializers.Serializer):
     number = serializers.IntegerField(min_value=1, max_value=QUARTERS)
-    playing = serializers.ListField(child=serializers.IntegerField())
+    playing = serializers.ListField(child=an_id(), max_length=11)
     done = serializers.BooleanField(default=False)
 
 
 class ChildrenInput(serializers.Serializer):
-    children = serializers.ListField(child=serializers.IntegerField())
+    children = serializers.ListField(child=an_id(), max_length=100)
+    # A coach can pick for someone else, or undo what they picked.
+    member = serializers.IntegerField(required=False, min_value=1, max_value=2**31 - 1)
 
 
 class MemberInput(serializers.Serializer):
-    member = serializers.IntegerField()
+    member = an_id()
     role = serializers.ChoiceField(choices=[*Membership.ROLES, ("remove", "Remove")])
 
 

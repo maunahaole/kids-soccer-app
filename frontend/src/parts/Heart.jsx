@@ -4,10 +4,11 @@ import { useAction } from './useAction';
 
 /** Marks a drill as one of your favorites, or stops. */
 export default function Heart({ page, onChange, drill, name }) {
-  const { error, run } = useAction();
+  const { busy, error, run } = useAction();
   const favorites = page.me.favorites ?? [];
   const on = favorites.includes(drill);
   const toggle = async () => {
+    if (busy) return; // two quick taps must not pass each other on the way
     // Fill the heart right away, and empty it again if saving fails.
     onChange({ ...page, me: { ...page.me, favorites: on ? favorites.filter((d) => d !== drill) : [...favorites, drill] } });
     const ok = await run(async () => onChange(await post(`/api/teams/${page.team.id}/favorite/`, { drill, favorite: !on })));

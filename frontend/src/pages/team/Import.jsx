@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { post } from '../../api';
 import { shortDay } from '../../dates';
+import { example } from '../../import/example';
 import { everyWeek, find } from '../../import/find';
+import { checkFiles } from '../../import/limits';
 import { MODEL, canSee } from '../../import/ollama';
 import { ACCEPT, readFile } from '../../import/read';
 import OllamaHelp from '../../parts/OllamaHelp';
@@ -31,7 +33,7 @@ export default function Import({ page, onChange }) {
           </button>
         </>
       )}
-      {open && !found && <Reader page={page} onFound={setFound} onCancel={() => setOpen(false)} />}
+      {open && !found && <Reader page={page} onFound={setFound} onExample={() => setFound(example(page.today))} onCancel={() => setOpen(false)} />}
       {open && found && (
         <Check
           page={page}
@@ -48,9 +50,10 @@ export default function Import({ page, onChange }) {
   );
 }
 
+const FROM_PICTURE = 'Read from a picture. Please check.';
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function Reader({ page, onFound, onCancel }) {
+function Reader({ page, onFound, onExample, onCancel }) {
   const [files, setFiles] = useState([]);
   const [pasted, setPasted] = useState('');
   const [team, setTeam] = useState(page.team.name);
@@ -67,6 +70,7 @@ function Reader({ page, onFound, onCancel }) {
     work(async (signal) => {
       if (!files.length && !pasted.trim()) throw new Error('Pick a file or paste some text first.');
       if (!/[\p{L}\p{N}]/u.test(team)) throw new Error('Type how the file names your team.');
+      checkFiles(files);
       setStep('Looking for Ollama…');
       const use = await look();
       if (!use) return; // the steps to fix it are on the page now
@@ -95,6 +99,15 @@ function Reader({ page, onFound, onCancel }) {
       <p>
         A free program called Ollama reads the file on your own computer, so the file isn’t uploaded anywhere. Use a computer, with Chrome, Edge or Firefox. It doesn’t work on a phone or in Safari.
       </p>
+      {!busy && (
+        <p>
+          Just looking, or no Ollama yet?{' '}
+          <button type="button" className="plain" onClick={onExample}>
+            See an example
+          </button>{' '}
+          of what it finds, with made-up names.
+        </p>
+      )}
       <label
         className={`drop${over ? ' over' : ''}`}
         onDragOver={(e) => {
@@ -165,7 +178,9 @@ function Check({ page, found, onAgain, onAdd }) {
   const [events, setEvents] = useState(() => found.events.map((e) => ({ ...e, on: !planned(e) })));
   const [weekly, setWeekly] = useState(() => found.weekly.map((w) => ({ ...w, on: true })));
   const [early, setEarly] = useState(15);
+  const [anyway, setAnyway] = useState(false); // the coach has said to save the example
   const { busy, error, run } = useAction();
+  const pictured = [...found.players, ...found.events, ...found.weekly].some((r) => r.picture);
 
   const editor = (rows, set) => (n, name) => ({
     value: rows[n][name],
@@ -211,12 +226,23 @@ function Check({ page, found, onAgain, onAdd }) {
       className="form check"
       onSubmit={(e) => {
         e.preventDefault();
+        if (found.example && !anyway) return; // made-up rows are saved only when the coach has said so
         run(() => onAdd(ready));
       }}
     >
+      {found.example && (
+        <p className="unsure" role="status">
+          This is an example. The players, teams and days are made up and didn’t come from a file. Try the screen as you like. Nothing is saved unless you say so at the bottom.
+        </p>
+      )}
       <p>
         <b>Check this against your file.</b> The model can misread or miss things. Fix anything that’s wrong, and untick what you don’t want.
       </p>
+      {pictured && (
+        <p className="unsure">
+          Some of this was read from a picture or a scanned page. That is where the model makes the most mistakes, and it can’t be checked against the file’s words. Compare every row marked “Read from a picture” with what you see there.
+        </p>
+      )}
       {found.unnamed.length > 0 && (
         <p className="unsure">Your team’s name isn’t in {found.unnamed.join(' or ')}, so some of this may be for another team.</p>
       )}
@@ -227,7 +253,7 @@ function Check({ page, found, onAgain, onAdd }) {
           <li key={n}>
             {tick(players, setPlayers, n, `Add ${p.name}`)}
             <input maxLength={40} aria-label={`First name ${n + 1}`} {...player(n, 'name')} />
-            {has(p.name) ? <small>Already on the team</small> : p.unsure && <small className="unsure">Not in the file. Please check.</small>}
+            {has(p.name) ? <small>Already on the team</small> : p.unsure && <small className="unsure">{p.picture ? FROM_PICTURE : 'Not in the file. Please check.'}</small>}
           </li>
         ))}
       </ul>
@@ -245,7 +271,7 @@ function Check({ page, found, onAgain, onAdd }) {
               <input type="date" aria-label={`Date of ${label}`} {...day(n, 'date')} />
               {place(day, n, label)}
               {e.kind === 'game' && <input className="wide" placeholder="Opponent" maxLength={80} aria-label={`Opponent of ${label}`} {...day(n, 'opponent')} required={false} />}
-              {planned(e) ? <small>Already on your schedule</small> : e.unsure && <small className="unsure">This date isn’t in the file. Please check.</small>}
+              {planned(e) ? <small>Already on your schedule</small> : e.unsure && <small className="unsure">{e.picture ? FROM_PICTURE : 'This date isn’t in the file. Please check.'}</small>}
             </li>
           );
         })}
@@ -276,6 +302,7 @@ function Check({ page, found, onAgain, onAdd }) {
                   {count(dates.length, 'practice')}, {shortDay(dates[0])} to {shortDay(dates.at(-1))}
                 </small>
               )}
+              {w.unsure && <small className="unsure">{FROM_PICTURE}</small>}
             </li>
           );
         })}
@@ -286,9 +313,15 @@ function Check({ page, found, onAgain, onAdd }) {
           <input type="number" min={0} max={120} required value={early} onChange={(e) => setEarly(e.target.value)} />
         </label>
       )}
+      {found.example && (
+        <label className="tick">
+          <input type="checkbox" checked={anyway} onChange={() => setAnyway(!anyway)} />
+          These are made up. Add them to my team anyway.
+        </label>
+      )}
       <Problem>{error}</Problem>
       <div className="buttons">
-        <button className="btn" disabled={busy || !total}>
+        <button className="btn" disabled={busy || !total || (found.example && !anyway)}>
           Add {[ready.players.length && count(ready.players.length, 'player'), ready.events.length && count(ready.events.length, 'day')].filter(Boolean).join(' and ') || 'nothing'}
         </button>
         <button type="button" className="plain" onClick={onAgain}>

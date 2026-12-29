@@ -8,6 +8,9 @@ export default function Attendance({ page, event, onChange }) {
   const coach = page.me.role === 'coach';
   const players = coach ? page.players : page.players.filter((p) => page.me.children.includes(p.id));
   if (!players.length || (!coach && event.date < page.today)) return null;
+  // The server refuses answers until a coach has agreed whose these players are, and Games says so once.
+  // A copy of the page saved before that was sent doesn't say, so only a plain "no" hides the buttons.
+  if (!coach && page.me.confirmed === false) return null;
 
   const answer = (player, status) => {
     const now = event.attendance[player.id] === status ? '' : status; // press again to clear

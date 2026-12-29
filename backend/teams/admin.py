@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Attendance, Event, Membership, Player, Team, TeamDrill, TeamPlan
+from .models import Attendance, Demo, Event, Membership, Player, Team, TeamDrill, TeamPlan
 
 
 class MembershipInline(admin.TabularInline):
@@ -25,6 +25,11 @@ class EventAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Attendance)
+
+
+@admin.register(Demo)
+class DemoAdmin(admin.ModelAdmin):
+    list_display = ["user", "made"]
 
 
 @admin.register(TeamPlan)

@@ -113,7 +113,12 @@ function Quarters({ game, plan, coach, name, onChange }) {
     );
   return (
     <>
-      {coach && <p>To swap two players, tap one who plays and one who rests. The rest of the season adjusts.</p>}
+      {coach && (
+        <p>
+          To swap two players, tap one who plays and one who rests. The rest of the season adjusts. A quarter you set is kept until someone in it
+          can’t come or the team changes size. Then that quarter is planned again.
+        </p>
+      )}
       <div className="qs">
         {plan.quarters.map((q) => (
           <section className="q" key={q.number} aria-label={`Quarter ${q.number}`}>

@@ -8,7 +8,7 @@ import { useSession } from '../session';
 import { AskName } from './Home';
 
 /** The invite link. Signs people in first if needed, then adds them to the team. */
-export default function Join({ ready }) {
+export default function Join({ ready, problem }) {
   const { code } = useParams();
   const { me, reload } = useSession();
   const navigate = useNavigate();
@@ -38,6 +38,13 @@ export default function Join({ ready }) {
           <>
             <Problem>{error}</Problem>
             <Link to="/">Go to your teams</Link>
+          </>
+        ) : problem ? (
+          <>
+            <Problem>{problem.message}</Problem>
+            <button className="btn" onClick={reload}>
+              Try again
+            </button>
           </>
         ) : (
           <p role="status">Joining…</p>

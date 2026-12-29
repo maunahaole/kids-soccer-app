@@ -20,7 +20,7 @@ export default function Children({ page, onChange }) {
         <legend>
           <h3>Which player is yours?</h3>
         </legend>
-        <p className="dim">Then you can say if they’re coming to a game or practice.</p>
+        <p className="dim">Your coach confirms it. Then you can say if they’re coming to a game or practice.</p>
         <div className="chips">
           {page.players.map((p) => (
             <label key={p.id}>

@@ -50,10 +50,10 @@ export default function Team() {
 
   const coach = page.me.role === 'coach';
   const tabs = TABS.filter(([key]) => coach || key !== 'manage');
-  const [key, , Page] = tabs.find(([k]) => k === tab) ?? tabs[0];
+  const [key, label, Page] = tabs.find(([k]) => k === tab) ?? tabs[0];
   return (
     <>
-      <Header title={page.team.name}>
+      <Header title={page.team.name} tab={label}>
         {page.team.contact_email ? (
           <a className="mail" href={`mailto:${page.team.contact_email}?subject=${encodeURIComponent(page.team.name)}`}>
             Email {page.team.coach_name}
@@ -70,7 +70,7 @@ export default function Team() {
         </nav>
       </Header>
       {stale && (
-        <p className="stale" role="status">
+        <p className={error ? 'stale' : 'stale checking'} role="status">
           {error ? 'You’re seeing your last saved copy.' : 'Checking for changes…'}
         </p>
       )}

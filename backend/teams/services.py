@@ -1,17 +1,37 @@
+import hashlib
+import json
 from datetime import timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
+from django.conf import settings
+from django.core.cache import caches
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from library.models import PracticePlan
 
-from .models import Attendance, Event, Membership
+from . import rotation
+from .models import Attendance, Demo, Event, Membership, SavedQuarter, TeamPlan, new_code
 from .rotation import GameState, Saved, plan_season, totals
+
+# A plan worked out by an older rotation.py must not be served after the file changes.
+PLANNER = hashlib.sha256(Path(rotation.__file__).read_bytes()).hexdigest()
+A_DAY = 24 * 60 * 60
+
+
+def today(team):
+    """The date where the team plays, which is not always the server's."""
+    return timezone.localdate(timezone=ZoneInfo(team.time_zone))
 
 
 def build_rotation(team, players, events):
-    """events must have attendance and saved quarters prefetched, as team_page does."""
+    """events must have attendance and saved quarters prefetched, as team_page does.
+
+    Planning a season takes far longer than reading the page, so the plan is kept until something it is
+    made from changes: the roster, who is coming, a saved quarter, the games, or how many play at a time.
+    """
     ids = [p.id for p in players]
     games = [e for e in events if e.kind == Event.GAME]
     states = [
@@ -24,7 +44,25 @@ def build_rotation(team, players, events):
         )
         for g in games
     ]
-    season = plan_season(ids, states, team.players_on_field)
+    saved = [sorted((n, sorted(q.on), sorted(q.here), q.done) for n, q in s.saved.items()) for s in states]
+    made_from = [PLANNER, ids, team.players_on_field, [g.id for g in games], [sorted(s.out) for s in states], saved]
+    made_from = hashlib.sha256(json.dumps(made_from).encode()).hexdigest()
+    plans = caches["plans"]  # not the cache that counts sign-in tries: see settings.CACHES
+    kept = plans.get(f"rotation-{team.id}")
+    if kept and kept["made_from"] == made_from:
+        return kept["plan"]
+    plan = plan_rotation(ids, games, states, team.players_on_field)
+    plans.set(f"rotation-{team.id}", {"made_from": made_from, "plan": plan}, A_DAY)
+    return plan
+
+
+def forget_rotation(team_ids):
+    """Call after teams are deleted, so their plans don't sit in the cache until they run out."""
+    caches["plans"].delete_many([f"rotation-{i}" for i in team_ids])
+
+
+def plan_rotation(ids, games, states, on_field):
+    season = plan_season(ids, states, on_field)
     return {
         "games": [
             {
@@ -39,6 +77,10 @@ def build_rotation(team, players, events):
         ],
         "totals": [{"player": i, **t} for i, t in totals(ids, season).items()],
     }
+
+
+def demo_account(user):
+    return Demo.objects.filter(user=user).exists()
 
 
 def person(member):
@@ -62,9 +104,15 @@ def team_page(member):
             "contact_email": team.contact_email,
             "players_on_field": team.players_on_field,
             "what_to_bring": team.what_to_bring,
+            "time_zone": team.time_zone,
             "calendar_path": f"/api/calendar/{team.calendar_code}.ics",
         },
-        "me": {"role": member.role, "children": [p.id for p in member.children.all()], "favorites": member.favorites},
+        "me": {
+            "role": member.role,
+            "children": [p.id for p in member.children.all()],
+            "confirmed": member.confirmed,
+            "favorites": member.favorites,
+        },
         "players": [{"id": p.id, "first_name": p.first_name} for p in players],
         "events": [
             {
@@ -102,7 +150,7 @@ def team_page(member):
             for d in team.drills.all()
         ],
         "rotation": build_rotation(team, players, events),
-        "today": timezone.localdate(),
+        "today": today(team),
     }
     if member.is_coach:
         page["team"]["invite_code"] = team.invite_code
@@ -113,6 +161,7 @@ def team_page(member):
                 "email": m.user.email,
                 "role": m.role,
                 "children": [p.id for p in m.children.all()],
+                "confirmed": m.confirmed,
                 "is_me": m.id == member.id,
             }
             for m in team.members.select_related("user").prefetch_related("children")
@@ -120,28 +169,44 @@ def team_page(member):
     return page
 
 
+def forget_drills(keys, plans, events, members):
+    """Leave a period empty wherever one of these drills was used, and take it off favorite lists."""
+    keys = set(keys)
+    for thing in [*plans, *events]:
+        if keys.intersection(thing.drills):
+            thing.drills = ["" if d in keys else d for d in thing.drills]
+            thing.save(update_fields=["drills"])
+    for member in members:
+        if keys.intersection(member.favorites):
+            member.favorites = [d for d in member.favorites if d not in keys]
+            member.save(update_fields=["favorites"])
+
+
 @transaction.atomic
 def delete_drill(drill):
     """Delete a team's drill, and leave its periods empty wherever it was used."""
-    key, team = drill.key, drill.team
-    for thing in [*team.plans.all(), *team.events.all()]:
-        if key in thing.drills:
-            thing.drills = ["" if d == key else d for d in thing.drills]
-            thing.save(update_fields=["drills"])
-    for member in team.members.all():
-        if key in member.favorites:
-            member.favorites.remove(key)
-            member.save(update_fields=["favorites"])
+    team = drill.team
+    forget_drills([drill.key], team.plans.all(), team.events.all(), team.members.all())
     drill.delete()
+
+
+def forget_library_drills(keys):
+    """The same for every team, when drills leave the coaching library."""
+    if keys:
+        used = Event.objects.exclude(drills=[])
+        forget_drills(keys, TeamPlan.objects.all(), used, Membership.objects.exclude(favorites=[]))
 
 
 @transaction.atomic
 def set_attendance(member, event, player, status):
-    """status "" clears the answer. Families answer for their own children, until the day or game has begun."""
+    """status "" clears the answer. Families answer for their own children, once a coach has agreed whose
+    they are, until the day or game has begun."""
     if not member.is_coach:
         if not member.children.filter(pk=player.pk).exists():
             raise PermissionDenied("You can only answer for your own children.")
-        if event.date < timezone.localdate():
+        if not member.confirmed:
+            raise PermissionDenied("Your coach hasn't confirmed which players are yours yet. Then you can answer.")
+        if event.date < today(event.team):
             raise ValidationError("That day is over.")
         if event.saved_quarters.filter(done=True).exists():
             raise ValidationError("That game has started. Please tell the coach.")
@@ -152,8 +217,29 @@ def set_attendance(member, event, player, status):
         old.delete()
     was_out = bool(old and old.status == Attendance.NOT_COMING)
     if was_out != (status == Attendance.NOT_COMING):
-        # Lineups set by hand no longer fit who is there. Quarters already played stay.
-        event.saved_quarters.filter(done=False).delete()
+        fit_lineups(event.team, event)
+
+
+@transaction.atomic
+def fit_lineups(team, event=None):
+    """Call after the roster, who is coming, or how many play at a time has changed.
+
+    A lineup the coach set by hand stays while it still works: everyone in it is at the game and it is the
+    right size. One that no longer works is forgotten, and the planner fills that quarter again.
+    Quarters already played are what happened, and stay as they are.
+    """
+    players = {p.id for p in team.players.all()}
+    quarters = SavedQuarter.objects.filter(event__team=team, done=False)
+    if event:
+        quarters = quarters.filter(event=event)
+    for quarter in quarters.prefetch_related("playing", "event__attendance"):
+        out = {a.player_id for a in quarter.event.attendance.all() if a.status == Attendance.NOT_COMING}
+        present = players - out
+        playing = {p.id for p in quarter.playing.all()}
+        if playing <= present and len(playing) == min(team.players_on_field, len(present)):
+            quarter.present.set(present)
+        else:
+            quarter.delete()
 
 
 @transaction.atomic
@@ -173,7 +259,7 @@ def save_quarter(event, number, playing, done):
 
 def set_snack(member, event, bringing):
     """Take an open snack date, or give one back. The filter keeps two families from both getting it."""
-    if event.date < timezone.localdate():
+    if event.date < today(event.team):
         raise ValidationError("That game is over.")
     rows = Event.objects.filter(pk=event.pk)
     if bringing:
@@ -183,17 +269,75 @@ def set_snack(member, event, bringing):
         raise PermissionDenied("That's another family's date.")
 
 
+def coaches(team):
+    """The team's coaches as they are right now. Inside a transaction the rows are held until it ends,
+    so two coaches who leave or demote each other at the same moment can't both get through."""
+    return {m.pk for m in Membership.objects.select_for_update().filter(team=team, role=Membership.COACH)}
+
+
 def keep_a_coach(member):
-    """Call before a coach leaves or becomes a family member."""
-    others = Membership.objects.filter(team=member.team, role=Membership.COACH).exclude(pk=member.pk)
-    if member.is_coach and not others.exists():
+    """Call before a coach leaves or becomes a family member, inside a transaction."""
+    if coaches(member.team) == {member.pk}:
         raise ValidationError(f"{member.team.name} needs a coach. Make someone else a coach first, or delete the team.")
+
+
+@transaction.atomic
+def leave(member):
+    keep_a_coach(member)
+    member.delete()
+
+
+@transaction.atomic
+def change_member(member, other, role):
+    """Make someone a coach or a family member, or remove them. Says whether the team's links changed."""
+    if member.pk not in coaches(member.team):
+        raise PermissionDenied("You are no longer a coach of this team.")
+    if other.pk == member.pk:
+        raise PermissionDenied("Ask another coach to change your own role.")
+    if role != "remove":
+        # Demo accounts are deleted after a day, and a real team must not be left to one.
+        if role == Membership.COACH and not member.team.demo and demo_account(other.user):
+            raise ValidationError("That is a demo account, which is deleted after a day. It can't coach a real team.")
+        other.role = role
+        other.save(update_fields=["role"])
+        return False
+    other.delete()
+    # They still have the invite link and the calendar link, so both stop working.
+    team = member.team
+    team.invite_code, team.calendar_code = new_code(), new_code()
+    team.save(update_fields=["invite_code", "calendar_code"])
+    return True
+
+
+@transaction.atomic
+def set_children(member, other, players):
+    """Pick whose children these are. Family members pick their own, up to a limit, and a coach can pick for anyone.
+
+    What a family member picks counts only once a coach has agreed to it. Anyone with the invite link can join
+    and pick, so without that a stranger could answer for the whole team. A coach's own pick for someone is
+    agreed already. Taking a player off your own list needs no second look.
+    """
+    most = settings.MAX_CHILDREN_PER_FAMILY
+    if other.pk == member.pk:
+        other = member  # one object, so the page the caller builds next shows what was just saved
+    if member.is_coach:
+        other.confirmed = True
+    else:
+        if other.pk != member.pk:
+            raise PermissionDenied("Only a coach can pick for someone else.")
+        if len(players) > most:
+            raise ValidationError(f"You can pick up to {most} children. Ask your coach if you have more on the team.")
+        if not {p.pk for p in players} <= set(other.children.values_list("pk", flat=True)):
+            other.confirmed = False
+    other.save(update_fields=["confirmed"])
+    other.children.set(players)
 
 
 @transaction.atomic
 def schedule_season(team, first):
     """One practice a week from the first one's date. A practice already on that day gets the plan instead."""
     used = team.events.filter(plan__isnull=False).values("plan")
+    most = settings.MAX_EVENTS_PER_TEAM
     for week, plan in enumerate(PracticePlan.objects.exclude(pk__in=used)):
         date = first["date"] + timedelta(weeks=week)
         practice = team.events.filter(kind=Event.PRACTICE, date=date, plan=None).first()
@@ -201,5 +345,7 @@ def schedule_season(team, first):
             if not practice.team_plan and not practice.drills:  # otherwise the coach already picked
                 practice.plan = plan
                 practice.save(update_fields=["plan"])
+        elif team.events.count() >= most:
+            raise ValidationError(f"A team can have {most} games and practices. Delete old ones first.")
         else:
             Event.objects.create(**{**first, "date": date, "plan": plan})

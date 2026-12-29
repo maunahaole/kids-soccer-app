@@ -16,6 +16,17 @@ export const MOVES = {
 export const CONES = { none: 'No cones', gates: 'Small gates to go through', zones: 'Two lines that make three zones', square: 'One big square', weave: 'A row to weave around' };
 export const PINNIES = { one: 'All the same', two: 'Red against blue' };
 
+/** A picture with all four choices. One that was saved with a choice missing or unknown still draws, as the plainest drill. */
+export function whole(picture) {
+  const { move, cones, pinnies, say } = picture ?? {};
+  return {
+    move: Object.hasOwn(MOVES, move) ? move : 'around',
+    cones: Object.hasOwn(CONES, cones) ? cones : 'none',
+    pinnies: Object.hasOwn(PINNIES, pinnies) ? pinnies : 'one',
+    say: typeof say === 'string' ? say : '',
+  };
+}
+
 const YELLOW = '#ffd53d';
 const RED = '#e63946';
 const BLUE = '#2b6fd6';
@@ -151,7 +162,8 @@ function dress(act, { move, pinnies }) {
 }
 
 /** A scene the engine can play. `scenes` are the library's. */
-export function make(choice, scenes) {
+export function make(picture, scenes) {
+  const choice = whole(picture);
   const { move, say } = choice;
   const from = scenes[FROM[move]];
   const scene = from ? { T: from.T, ar: from.ar, sx: from.sx, act: from.act.filter((a) => a[0] !== 'short'), alt: from.alt, st: move === 'game' ? from.st : '' } : SCENES[move](choice.cones === 'weave');
@@ -162,4 +174,4 @@ export function make(choice, scenes) {
 }
 
 /** The name of a made picture, which holds everything needed to draw it. */
-export const made = ({ move, cones, pinnies, say }) => `made:${JSON.stringify({ move, cones, pinnies, say })}`;
+export const made = (picture) => `made:${JSON.stringify(whole(picture))}`;

@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { post } from '../../api';
 import { arriveBy, hours, longDay, shortDay, upcoming } from '../../dates';
 import Attendance from '../../parts/Attendance';
@@ -11,6 +12,10 @@ export default function Games({ page, onChange }) {
   const next = games[upcoming(games, page.today)];
   const soon = next && next.date >= page.today;
   const needsChildren = page.me.role === 'family' && !page.me.children.length && page.players.length > 0;
+  // A family's pick counts once a coach agrees to it, because anyone with the invite link can join and pick.
+  const mine = page.players.filter((p) => page.me.children.includes(p.id)).map((p) => p.first_name);
+  const waiting = page.me.role === 'family' && mine.length > 0 && page.me.confirmed === false;
+  const toConfirm = (page.members ?? []).filter((m) => m.role === 'family' && m.children.length > 0 && m.confirmed === false);
   return (
     <>
       {next && (
@@ -50,6 +55,18 @@ export default function Games({ page, onChange }) {
       )}
       <main className="in">
         {needsChildren && <Children page={page} onChange={onChange} />}
+        {waiting && (
+          <p className="notice" role="status">
+            Waiting for your coach to confirm that you answer for {mine.join(' and ')}. After that you can say here who is coming.
+          </p>
+        )}
+        {toConfirm.length > 0 && (
+          <p className="notice" role="status">
+            {toConfirm.map((m) => m.name).join(', ')} picked {toConfirm.length > 1 ? 'their players' : 'a player'} and can’t answer until you confirm it.{' '}
+            <Link to={`/team/${page.team.id}/manage`}>Go to Manage</Link>
+          </p>
+        )}
+        {games.length > 1 && <SnackSchedule page={page} games={games} onChange={onChange} />}
         <section>
           <h2>All games</h2>
           {!games.length && <p>No games yet.</p>}
@@ -65,7 +82,7 @@ export default function Games({ page, onChange }) {
                   <Place event={game} />
                 </p>
                 {game !== next && <Attendance page={page} event={game} onChange={onChange} />}
-                <Snack page={page} game={game} onChange={onChange} />
+                <Snack page={page} game={game} onChange={onChange} readOnly={games.length > 1} />
               </article>
             ))}
           </div>
@@ -84,24 +101,53 @@ export default function Games({ page, onChange }) {
   );
 }
 
-function Snack({ page, game, onChange }) {
+// The whole season in one list, so a family can pick a date and a coach can see who has had a turn.
+function SnackSchedule({ page, games, onChange }) {
+  const toCome = games.filter((g) => g.date >= page.today);
+  const open = toCome.filter((g) => !g.snack).length;
+  return (
+    <section>
+      <h2>Snack schedule</h2>
+      {toCome.length > 0 && (
+        <p>{open ? `${open} ${open === 1 ? 'game still needs' : 'games still need'} a snack.` : 'Every game to come has a snack.'}</p>
+      )}
+      {/* Safari stops calling it a list once the bullets are styled away, so say it. */}
+      <ul className="snacks" role="list">
+        {games.map((game) => (
+          <li key={game.id} className={game.date < page.today ? 'past' : undefined}>
+            <span>
+              <b>{shortDay(game.date)}</b> <span className="dim">{hours(game)}</span>
+            </span>
+            <Snack page={page} game={game} onChange={onChange} inList />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// With a schedule on the page the buttons live there only, so one game can't be answered from two places at once.
+function Snack({ page, game, onChange, inList, readOnly }) {
   const { busy, error, run } = useAction();
   const over = game.date < page.today;
   const set = (bringing) =>
     run(async () => onChange(await post(`/api/teams/${page.team.id}/snack/`, { event: game.id, bringing })));
-  const mayGiveBack = game.snack && !over && (game.snack_is_mine || page.me.role === 'coach');
+  const mayGiveBack = !readOnly && game.snack && !over && (game.snack_is_mine || page.me.role === 'coach');
+  const day = shortDay(game.date);
+  const nobody = over ? 'Nobody' : <i>Open</i>;
   return (
     <div className="snack">
       <span>
-        <b>Snack:</b> {game.snack_is_mine ? 'you’re bringing it' : game.snack || 'open'}
+        {!inList && <b>Snack: </b>}
+        {game.snack_is_mine ? (inList ? 'You' : 'you’re bringing it') : game.snack || (inList ? nobody : over ? 'nobody' : 'open')}
       </span>
-      {!game.snack && !over && (
-        <button className="small" disabled={busy} onClick={() => set(true)}>
+      {!readOnly && !game.snack && !over && (
+        <button className="small" disabled={busy} onClick={() => set(true)} aria-label={`I’ll bring it, ${day}`}>
           I’ll bring it
         </button>
       )}
       {mayGiveBack && (
-        <button className="plain" disabled={busy} onClick={() => set(false)}>
+        <button className="plain" disabled={busy} onClick={() => set(false)} aria-label={`${game.snack_is_mine ? 'I can’t' : 'Clear'}, ${day}`}>
           {game.snack_is_mine ? 'I can’t' : 'Clear'}
         </button>
       )}

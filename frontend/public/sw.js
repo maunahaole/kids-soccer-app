@@ -1,6 +1,6 @@
 // Keeps the app itself on the phone, so it opens right away and without a signal.
-// Team data is never stored here: src/api.js keeps the last copy and clears it on sign-out.
-const CACHE = 'app-v1';
+// Team data is never stored here: src/api.js keeps the last copy and clears it when the account changes.
+const CACHE = 'app-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add('/')).then(() => self.skipWaiting()));
@@ -39,11 +39,14 @@ async function openApp() {
 }
 
 // Built files have a fingerprint in their name, so a saved one never goes out of date.
+// A host that answers every unknown address with the app's page sends HTML for a built file that no longer exists.
+// Never keep that, and say "not found" so the app knows to reload.
 async function fromCache(request) {
   const cache = await caches.open(CACHE);
   const saved = await cache.match(request);
   if (saved) return saved;
   const response = await fetch(request);
+  if ((response.headers.get('Content-Type') ?? '').includes('text/html')) return new Response('', { status: 404 });
   if (response.ok) cache.put(request, response.clone());
   return response;
 }

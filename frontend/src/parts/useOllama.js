@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MODEL, connect, download } from '../import/ollama';
 import { useAction } from './useAction';
 
-/** Finds Ollama on this computer and runs long jobs with it, one at a time, that Stop can end. */
+/** Finds Ollama on this computer and runs long jobs, one at a time, that Stop can end. A job gets a signal to pass to whatever it waits for. */
 export function useOllama() {
   const [found, setFound] = useState(null); // null until we look, which may make the browser ask for permission
   const [model, setModel] = useState('');
@@ -27,7 +27,7 @@ export function useOllama() {
         await job(signal);
       } catch (e) {
         if (signal.aborted) return;
-        throw e instanceof TypeError ? new Error('Ollama stopped answering. Check that it’s still open, then try again.') : e;
+        throw e;
       } finally {
         setStep('');
       }

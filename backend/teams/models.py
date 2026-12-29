@@ -1,6 +1,9 @@
 import secrets
+from functools import cache
+from zoneinfo import available_timezones
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q
@@ -17,6 +20,20 @@ def new_code():
     return secrets.token_urlsafe(16)
 
 
+def server_time_zone():
+    return settings.TIME_ZONE
+
+
+@cache
+def time_zones():
+    return available_timezones()
+
+
+def a_time_zone(name):
+    if name not in time_zones():
+        raise ValidationError("Pick a time zone from the list, such as Pacific/Honolulu.")
+
+
 class Team(models.Model):
     name = models.CharField(max_length=80)
     coach_name = models.CharField(max_length=80)
@@ -25,10 +42,15 @@ class Team(models.Model):
         default=4, validators=[MinValueValidator(1), MaxValueValidator(11)]
     )
     what_to_bring = models.CharField(max_length=240, blank=True)
+    # Games are stored as a day and a clock time where the team plays. This says where that is,
+    # for the calendar feed and for when a day counts as over.
+    time_zone = models.CharField(max_length=64, default=server_time_zone, validators=[a_time_zone])
     # Whoever has the invite link can join and see first names and the schedule, so the code can't be guessed.
     invite_code = models.CharField(max_length=40, unique=True, default=new_code, editable=False)
     # The calendar link gets its own code: it is handed to Google or Apple, and must not let anyone join.
     calendar_code = models.CharField(max_length=40, unique=True, default=new_code, editable=False)
+    # Made by a demo account. Only these are deleted when old demo accounts are cleared out.
+    demo = models.BooleanField(default=False, editable=False)
 
     class Meta:
         ordering = ["name"]
@@ -57,6 +79,8 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="memberships", on_delete=models.CASCADE)
     role = models.CharField(max_length=10, choices=ROLES, default=FAMILY)
     children = models.ManyToManyField(Player, related_name="families", blank=True)
+    # A family member says which players are theirs, and answers for them once a coach has agreed.
+    confirmed = models.BooleanField(default=False, help_text="A coach has agreed to this person's players.")
     favorites = models.JSONField(default=list, blank=True, help_text="The keys of this person's favorite drills.")
 
     class Meta:
@@ -69,6 +93,17 @@ class Membership(models.Model):
     @property
     def is_coach(self):
         return self.role == self.COACH
+
+
+class Demo(models.Model):
+    """An account the site made for a visitor who is trying the sample team. It has no password and no real
+    email address, and purge_demo deletes it, with the demo teams only such accounts coach, after a day."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, related_name="demo", on_delete=models.CASCADE)
+    made = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user} since {self.made:%Y-%m-%d %H:%M}"
 
 
 class TeamPlan(models.Model):
@@ -124,7 +159,9 @@ class Event(models.Model):
     date = models.DateField()
     start = models.TimeField()
     end = models.TimeField()
-    arrive_minutes = models.PositiveSmallIntegerField(default=0, help_text="Minutes to arrive before the start.")
+    arrive_minutes = models.PositiveSmallIntegerField(
+        default=0, validators=[MaxValueValidator(240)], help_text="Minutes to arrive before the start."
+    )
     location = models.CharField(max_length=120)
     address = models.CharField(max_length=200, blank=True)
     note = models.CharField(max_length=200, blank=True)
@@ -142,6 +179,17 @@ class Event(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} {self.date}"
+
+
+class DraftDay(models.Model):
+    """How many paid drill cards a team asked for on one day. Each one costs the owner of the key money."""
+
+    team = models.ForeignKey(Team, related_name="draft_days", on_delete=models.CASCADE)
+    day = models.DateField()
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "day"], name="one_count_per_day")]
 
 
 class Attendance(models.Model):

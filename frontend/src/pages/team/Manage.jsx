@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { api, post } from '../../api';
+import { api, post, saved } from '../../api';
 import { hours, shortDay } from '../../dates';
 import Problem from '../../parts/Problem';
 import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
 import { choiceOf, planOf, plansOf } from '../../periods';
-import { useSession } from '../../session';
+import { useSession, zoneHere } from '../../session';
 import { useSaved } from '../../useSaved';
 import Import from './Import';
 
@@ -75,7 +75,7 @@ function Roster({ page, reload }) {
             {p.first_name}
             <Sure
               label="Remove"
-              warning={`Remove ${p.first_name} from the team and every lineup?`}
+              warning={`Remove ${p.first_name} from the team and every lineup? Quarters you set by hand with ${p.first_name} in them are planned again.`}
               busy={busy}
               onYes={() =>
                 run(async () => {
@@ -243,8 +243,43 @@ function EventForm({ page, event, onDone, reload }) {
 
 function Members({ page, onChange }) {
   const { busy, error, run } = useAction();
+  const [notice, setNotice] = useState('');
+  const [picking, setPicking] = useState(null); // {id, children} of the member whose players are being changed
+  const boxes = useRef(null);
+  const openers = useRef({}); // each member's "Change players" button
+  const picked = useRef(null);
+
+  // The row that was pressed is replaced by the boxes, so move the keyboard into them, and back to that
+  // member's button afterwards. The button is switched off while a save runs, so going back waits for it.
+  useEffect(() => {
+    if (picking) {
+      if (picked.current !== picking.id) boxes.current?.querySelector('input')?.focus();
+      picked.current = picking.id;
+    } else if (picked.current && !busy) {
+      openers.current[picked.current]?.focus();
+      picked.current = null;
+    }
+  }, [picking, busy]);
   const change = (member, role) =>
-    run(async () => onChange(await post(`/api/teams/${page.team.id}/member/`, { member: member.id, role })));
+    run(async () => {
+      const { links_changed, ...fresh } = await post(`/api/teams/${page.team.id}/member/`, { member: member.id, role });
+      onChange(fresh);
+      setNotice(
+        links_changed
+          ? `${member.name} was removed, and the invite link and calendar link were replaced. Send families the new invite link from the top of this page before anyone new joins. Anyone who added the team calendar to their phone needs to add it again from Games.`
+          : '',
+      );
+    });
+  const setPlayers = (member, children) => post(`/api/teams/${page.team.id}/children/`, { member, children });
+  const savePlayers = () =>
+    run(async () => {
+      onChange(await setPlayers(picking.id, picking.children));
+      setPicking(null);
+    });
+  // A family's own pick counts only once a coach agrees, because anyone with the invite link can join and pick.
+  const waiting = (m) => m.role === 'family' && m.children.length > 0 && m.confirmed === false;
+  const tick = (id) =>
+    setPicking({ ...picking, children: picking.children.includes(id) ? picking.children.filter((c) => c !== id) : [...picking.children, id] });
   const names = (ids) =>
     page.players
       .filter((p) => ids.includes(p.id))
@@ -253,32 +288,100 @@ function Members({ page, onChange }) {
   return (
     <section>
       <h2>Who’s in the app</h2>
+      <p className="dim">
+        Families pick their own players. They can answer for them once you confirm the pick, or pick for them with Change players.
+      </p>
       <ul className="rows">
-        {page.members.map((m) => (
-          <li key={m.id}>
-            <span>
-              <b>{m.name}</b> {m.role === 'coach' ? 'Coach' : names(m.children) || 'No player chosen'}
-              <small>{m.email}</small>
-            </span>
-            {!m.is_me && (
-              <span className="buttons">
-                {m.role === 'coach' ? (
-                  <button className="plain" disabled={busy} onClick={() => change(m, 'family')}>
-                    Make family
-                  </button>
-                ) : (
-                  <Sure label="Make coach" warning={`Let ${m.name} change everything on this team?`} busy={busy} onYes={() => change(m, 'coach')} />
-                )}
-                <Sure label="Remove" warning={`Remove ${m.name} from the team?`} busy={busy} onYes={() => change(m, 'remove')} />
+        {page.members.map((m) =>
+          picking?.id === m.id ? (
+            <li key={m.id} className="open">
+              <fieldset ref={boxes}>
+                <legend>
+                  <b>{m.name}</b> can answer for
+                </legend>
+                <div className="chips">
+                  {page.players.map((p) => (
+                    <label key={p.id}>
+                      <input type="checkbox" checked={picking.children.includes(p.id)} onChange={() => tick(p.id)} />
+                      {p.first_name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="buttons">
+                <button className="btn" disabled={busy} onClick={savePlayers}>
+                  Save
+                </button>
+                <button className="plain" onClick={() => setPicking(null)}>
+                  Cancel
+                </button>
+              </div>
+            </li>
+          ) : (
+            <li key={m.id}>
+              <span>
+                <b>{m.name}</b> {m.role === 'coach' ? 'Coach' : names(m.children) || 'No player chosen'}
+                {waiting(m) && <em> (waiting for you to confirm)</em>}
+                <small>{m.email}</small>
               </span>
-            )}
-          </li>
-        ))}
+              {!m.is_me && (
+                <span className="buttons">
+                  {m.role === 'coach' ? (
+                    <button className="plain" disabled={busy} onClick={() => change(m, 'family')}>
+                      Make family
+                    </button>
+                  ) : (
+                    <>
+                      {waiting(m) && (
+                        <button
+                          className="plain"
+                          disabled={busy}
+                          aria-label={`Confirm that ${m.name} answers for ${names(m.children)}`}
+                          onClick={() => {
+                            picked.current = m.id; // this button goes away, so the keyboard moves to the one beside it
+                            run(async () => onChange(await setPlayers(m.id, m.children)));
+                          }}
+                        >
+                          Confirm
+                        </button>
+                      )}
+                      <button
+                        ref={(button) => {
+                          openers.current[m.id] = button;
+                        }}
+                        className="plain"
+                        disabled={busy}
+                        onClick={() => setPicking({ id: m.id, children: m.children })}
+                      >
+                        Change players
+                      </button>
+                      <Sure label="Make coach" warning={`Let ${m.name} change everything on this team?`} busy={busy} onYes={() => change(m, 'coach')} />
+                    </>
+                  )}
+                  <Sure
+                    label="Remove"
+                    warning={`Remove ${m.name} from the team? The invite link and everyone’s calendar link will be replaced, so the old ones stop working.`}
+                    busy={busy}
+                    onYes={() => change(m, 'remove')}
+                  />
+                </span>
+              )}
+            </li>
+          ),
+        )}
       </ul>
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
       <Problem>{error}</Problem>
     </section>
   );
 }
+
+/** Every time zone this browser knows, plus the team's own in case the browser doesn't list it. */
+const zones = (now) => [...new Set([now, zoneHere(), ...(Intl.supportedValuesOf?.('timeZone') ?? [])])].filter(Boolean).sort();
 
 function Settings({ page, reload }) {
   const { team } = page;
@@ -317,6 +420,18 @@ function Settings({ page, reload }) {
         <label>
           Players on the field at a time
           <input name="players_on_field" type="number" min={1} max={11} defaultValue={team.players_on_field} required />
+          <small>Changing this plans again every quarter you set by hand that hasn’t been played.</small>
+        </label>
+        <label>
+          Time zone
+          <select name="time_zone" defaultValue={team.time_zone}>
+            {zones(team.time_zone).map((zone) => (
+              <option key={zone}>{zone}</option>
+            ))}
+          </select>
+          <small>
+            Game times, the calendar link and “today” use this. This device is in {zoneHere()}.
+          </small>
         </label>
         <label>
           What to bring to practice
@@ -334,6 +449,7 @@ function Settings({ page, reload }) {
             onYes={() =>
               run(async () => {
                 await api('DELETE', `/api/teams/${team.id}/`);
+                saved.remove(`/api/teams/${team.id}/page/`);
                 await session.reload();
                 navigate('/', { replace: true });
               })

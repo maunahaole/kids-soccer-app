@@ -4,8 +4,13 @@ const OLLAMA = 'http://127.0.0.1:11434';
 /** The smallest Gemma 4. It reads text and pictures, and fits in the memory of an ordinary computer. */
 export const MODEL = 'gemma4:e2b';
 
+// fetch fails with a TypeError when nothing answers. Only here does that mean Ollama, so only here is it called that.
+const gone = (e) => {
+  throw e instanceof TypeError ? new Error('Ollama stopped answering. Check that it’s still open, then try again.') : e;
+};
+
 const call = (path, body, signal) =>
-  fetch(OLLAMA + path, { signal, ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  fetch(OLLAMA + path, { signal, ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }).catch(gone);
 
 /** { state: 'ready', models }, 'off' when Ollama isn't there, or 'blocked' when it won't answer this website. */
 export async function connect() {
@@ -32,7 +37,7 @@ async function* lines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let rest = '';
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch(gone);
     const parts = (rest + (value ?? '')).split('\n');
     rest = done ? '' : parts.pop();
     for (const part of parts) {

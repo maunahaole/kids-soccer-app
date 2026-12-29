@@ -1,6 +1,8 @@
 // Turns whatever a coach has (PDF, Excel, Word, text, photo) into text, or pictures when it holds no text.
 // Everything happens in the browser. The file is never uploaded.
 
+import { TooMuch, checkFile, checkPages } from './limits';
+
 export const ACCEPT = '.pdf,.xlsx,.docx,.csv,.tsv,.txt,.md,.html,.htm,image/*';
 const SIDE = 1600; // the longest side of a picture, in pixels: enough to read small print
 const PAGES = 10; // scanned pages to look at
@@ -8,6 +10,7 @@ const PAGES = 10; // scanned pages to look at
 /** { name, text, pictures } for one file. Pictures are JPEGs in base64, as Ollama wants them. */
 export async function readFile(file) {
   const kind = file.name.toLowerCase().match(/\.(\w+)$/)?.[1] ?? '';
+  checkFile(file);
   try {
     if (kind === 'pdf' || file.type === 'application/pdf') return { name: file.name, ...(await readPdf(file)) };
     if (kind === 'xlsx') return { name: file.name, text: await readExcel(file), pictures: [] };
@@ -16,6 +19,7 @@ export async function readFile(file) {
     if (['html', 'htm'].includes(kind)) return { name: file.name, text: readPage(await file.text()), pictures: [] };
     if (file.type.startsWith('text/') || ['csv', 'tsv', 'txt', 'md'].includes(kind)) return { name: file.name, text: await file.text(), pictures: [] };
   } catch (e) {
+    if (e instanceof TooMuch) throw e;
     if (e.name === 'PasswordException') throw new Error(`${file.name} has a password. Save a copy without one and try again.`);
     throw new Error(`${file.name} couldn’t be opened. Try saving it as a PDF, or take a screenshot of it.`);
   }
@@ -28,6 +32,7 @@ async function readPdf(file) {
   const loading = pdfjs.getDocument({ data: await file.arrayBuffer(), BinaryDataFactory: Decoders, useWorkerFetch: false });
   const pdf = await loading.promise;
   try {
+    checkPages(file.name, pdf.numPages);
     const texts = [];
     const pictures = [];
     for (let n = 1; n <= pdf.numPages; n++) {

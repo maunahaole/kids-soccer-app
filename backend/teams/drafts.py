@@ -8,12 +8,17 @@ import json
 import logging
 
 from django.conf import settings
-from rest_framework.exceptions import APIException
+from django.db.models import F
+from django.utils import timezone
+from rest_framework.exceptions import APIException, Throttled
 
-from .models import TeamDrill
+from . import demo
+from .models import DraftDay, TeamDrill
 
 log = logging.getLogger(__name__)
 SECONDS = 60  # each try, and there is one more
+# A card is a few hundred tokens. The model's own thinking counts toward this too, so it isn't lower.
+MAX_TOKENS = 3000
 
 TEXT = {"type": "string"}
 
@@ -86,12 +91,22 @@ class DraftFailed(APIException):
     default_detail = "That didn't work. Try again, or use Ollama."
 
 
-def services_for(team):
-    """The paid services this team may use."""
-    if not settings.DEBUG and team.id not in settings.AI_TEAMS:
+def services_for(team, user):
+    """The paid services this person may use for this team. A demo account never may: anyone can make one."""
+    if demo.is_demo(user) or (not settings.DEBUG and team.id not in settings.AI_TEAMS):
         return []
     keys = {"claude": settings.ANTHROPIC_API_KEY, "openai": settings.OPENAI_API_KEY}
     return [name for name, key in keys.items() if key]
+
+
+def count_one(team):
+    """Count a paid card against the team's day, or refuse it. The whole team shares the count, so adding
+    coaches doesn't add cards, and it is kept in the database, so a restart doesn't forget it."""
+    most = settings.DRAFTS_PER_TEAM_PER_DAY
+    day, _ = DraftDay.objects.get_or_create(team=team, day=timezone.localdate())
+    # One step in the database, so two coaches asking at once can't both take the last card.
+    if not DraftDay.objects.filter(pk=day.pk, count__lt=most).update(count=F("count") + 1):
+        raise Throttled(detail=f"Your team has used its {most} cards for today. Try again tomorrow, or use Ollama.")
 
 
 def draft(team, service, idea):
@@ -125,7 +140,7 @@ def ask_claude(system, idea):
     try:
         reply = client.beta.messages.create(
             model=settings.ANTHROPIC_MODEL,
-            max_tokens=8000,
+            max_tokens=MAX_TOKENS,
             system=system,
             messages=[{"role": "user", "content": idea}],
             output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
@@ -150,7 +165,7 @@ def ask_openai(system, idea):
             model=settings.OPENAI_MODEL,
             instructions=system,
             input=idea,
-            max_output_tokens=8000,
+            max_output_tokens=MAX_TOKENS,
             store=False,
             text={"format": {"type": "json_schema", "name": "drill_card", "strict": True, "schema": SCHEMA}},
         )

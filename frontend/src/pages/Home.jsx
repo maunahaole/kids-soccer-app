@@ -4,7 +4,7 @@ import { api, post } from '../api';
 import Header from '../parts/Header';
 import Problem from '../parts/Problem';
 import { useAction } from '../parts/useAction';
-import { useSession } from '../session';
+import { useSession, zoneHere } from '../session';
 
 /** Accepts a whole invite link or just its code. */
 const codeFrom = (text) => text.trim().split('/').filter(Boolean).pop() ?? '';
@@ -20,7 +20,7 @@ export default function Home({ all }) {
 
   const start = (event) => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.target));
+    const data = { ...Object.fromEntries(new FormData(event.target)), time_zone: zoneHere() };
     run(async () => {
       const team = await post('/api/teams/', data);
       await reload();
