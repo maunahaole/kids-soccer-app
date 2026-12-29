@@ -174,9 +174,8 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .menu button, .slot { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .menu button:not(:disabled), .slot:not(.empty) { cursor: grab; }
 .menu [aria-pressed=true] { border-color: var(--mark); box-shadow: 0 0 0 2px var(--mark); }
-.still, .nopic { display: block; width: 100%; aspect-ratio: 400 / 270; pointer-events: none; }
+.still { display: block; width: 100%; aspect-ratio: 400 / 270; pointer-events: none; }
 .still svg { display: block; width: 100%; height: 100%; }
-.nopic { display: grid; place-content: center; background: var(--pitch); color: #fff; font: 700 18px/1 var(--head); }
 .periods { margin: 0; padding: 0; list-style: none; }
 .periods li { display: grid; grid-template-columns: 62px minmax(0, 1fr) 44px; gap: 8px; align-items: center; min-height: 58px; padding: 4px 0; }
 .when { display: grid; line-height: 1.1; }

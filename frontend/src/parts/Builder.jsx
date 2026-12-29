@@ -85,7 +85,7 @@ export default function Builder({ practice, library, reload, onDone }) {
                 className={drag?.from.key === d.key ? 'moving' : ''}
                 {...grab({ key: d.key }, () => tapDrill(d.key))}
               >
-                {d.key === 'free' ? <span className="nopic">Just play</span> : <Still name={d.key} />}
+                <Still name={d.key === 'free' ? 'match' : d.key} />
                 {d.name}
               </button>
             ))}

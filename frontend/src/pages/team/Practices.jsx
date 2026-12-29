@@ -162,7 +162,7 @@ function Plan({ plan, library, practice, onBuild }) {
           if (!game) return null;
           return (
             <article className="card drillcard" key={from}>
-              {game.picture ? <Picture name={game.picture} label={game.name} top={when(from, to)} /> : <p className="st">{when(from, to)}</p>}
+              <Picture name={game.picture} label={game.name} top={when(from, to)} />
               <h3>{game.name}</h3>
               {game.setup && (
                 <p>

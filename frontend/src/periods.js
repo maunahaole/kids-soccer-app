@@ -1,7 +1,12 @@
 // A practice: free play (period 0), six periods of 10 minutes, a 2 minute cool-down (7) and cleanup (8).
 export const EXTRAS = [
   { key: 'match', name: '3v3 match', setup: 'the whole field, with the two nets.', how: 'Red against blue, with no goalkeepers.' },
-  { key: 'free', name: 'Free play', how: 'Come early and there’s a match to join, even 1v1. No coaching, just playing.' },
+  {
+    key: 'free',
+    name: 'Free play',
+    setup: 'the whole field, with the two nets already up.',
+    how: 'Players scrimmage each other as they arrive, a lot like the 3v3 match. Start with 1v1 and add players as they come. No coaching, just playing.',
+  },
 ];
 
 const EMPTY = ['free', '', '', '', '', 'match', 'match'];
@@ -20,7 +25,7 @@ export function details(key, library, plan) {
   const drill = menu(library).find((d) => d.key === key);
   if (!drill) return null;
   if (key === 'match') return { ...drill, picture: key, learning: plan?.match_learning, cues: plan?.match_cues };
-  if (key === 'free') return drill;
+  if (key === 'free') return { ...drill, picture: 'match' };
   const here = plan?.activities.find((a) => a.drill === key);
   if (here) return { ...drill, name: here.title || drill.name, picture: here.picture || key, today: here.today, learning: here.learning, cues: here.cues };
   // Not in this week's plan, so use what it teaches in another week.
