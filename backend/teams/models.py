@@ -57,6 +57,7 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="memberships", on_delete=models.CASCADE)
     role = models.CharField(max_length=10, choices=ROLES, default=FAMILY)
     children = models.ManyToManyField(Player, related_name="families", blank=True)
+    favorites = models.JSONField(default=list, blank=True, help_text="The keys of this person's favorite drills.")
 
     class Meta:
         ordering = ["id"]

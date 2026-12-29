@@ -166,6 +166,16 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 
 .pills .add { border-style: dashed; }
 
+/* Favorite drills */
+.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
+.title h3 { flex: 1; margin: 0; }
+.title .problem { flex-basis: 100%; }
+.heart { display: grid; place-content: center; width: 46px; height: 46px; margin-right: -8px; padding: 0; border: 0; background: none; }
+.heart svg { width: 28px; height: 28px; fill: none; stroke: var(--dim); stroke-width: 2; }
+.heart[aria-pressed=true] svg, .liked svg { fill: #e63946; stroke: #e63946; }
+.liked { position: absolute; top: 4px; right: 4px; display: grid; place-content: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; }
+.liked svg { width: 17px; height: 17px; }
+
 /* Schedule, plans and drill bank */
 .views { background: var(--soft); border-bottom: 1px solid var(--line); }
 .views .in { display: flex; gap: 4px; }
@@ -179,7 +189,7 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .menu { position: sticky; top: 0; z-index: 5; padding: 8px 0 12px; background: var(--bg); }
 .menu > p { margin: 0 0 8px; font-weight: 600; }
 .menu > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
-.menu button { display: flex; flex-direction: column; gap: 6px; padding: 0 0 8px; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); font-size: 15px; font-weight: 600; line-height: 1.15; text-align: center; align-items: center; }
+.menu button { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0 0 8px; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); font-size: 15px; font-weight: 600; line-height: 1.15; text-align: center; align-items: center; }
 /* A finger can still scroll the page from here. Sideways drags take a drill out, and the grip moves one up or down. */
 .menu button, .slot { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .menu button:not(:disabled), .slot:not(.empty) { cursor: grab; }

@@ -64,7 +64,7 @@ def team_page(member):
             "what_to_bring": team.what_to_bring,
             "calendar_path": f"/api/calendar/{team.calendar_code}.ics",
         },
-        "me": {"role": member.role, "children": [p.id for p in member.children.all()]},
+        "me": {"role": member.role, "children": [p.id for p in member.children.all()], "favorites": member.favorites},
         "players": [{"id": p.id, "first_name": p.first_name} for p in players],
         "events": [
             {

@@ -19,6 +19,7 @@ from .serializers import (
     AttendanceInput,
     ChildrenInput,
     EventSerializer,
+    FavoriteInput,
     JoinInput,
     MeInput,
     MemberInput,
@@ -107,7 +108,9 @@ class TeamViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = TeamSerializer
-    for_families = {"list", "retrieve", "create", "team_page", "attendance", "snack", "children", "leave"}
+    for_families = {
+        "list", "retrieve", "create", "team_page", "attendance", "snack", "children", "favorite", "leave",
+    }
 
     def get_queryset(self):
         teams = Team.objects.filter(members__user=self.request.user)
@@ -149,6 +152,16 @@ class TeamViewSet(viewsets.ModelViewSet):
     def children(self, request, pk=None):
         member = self.member()
         member.children.set(member.team.players.filter(pk__in=checked(ChildrenInput, request)["children"]))
+        return self.page(member)
+
+    @action(detail=True, methods=["post"])
+    def favorite(self, request, pk=None):
+        """Mark a drill as a favorite, or stop. Everyone keeps their own list."""
+        member, data = self.member(), checked(FavoriteInput, request)
+        with transaction.atomic():  # two quick taps must not undo each other
+            favorites = Membership.objects.select_for_update().get(pk=member.pk).favorites
+            member.favorites = [d for d in favorites if d != data["drill"]] + [data["drill"]] * data["favorite"]
+            member.save(update_fields=["favorites"])
         return self.page(member)
 
     @action(detail=True, methods=["post"])

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock } from '../dates';
 import { BLANK, menu, startsAt } from '../periods';
+import { HeartShape } from './Heart';
 import { PictureParts, Still } from './Picture';
 import Problem from './Problem';
 import { useAction } from './useAction';
@@ -12,14 +13,15 @@ const EDGE = 130; // how close to the top or bottom a drag starts to scroll the 
  * A coach drags drills from the menu into the periods. Tapping a drill and then a period does the same.
  * With `plans` it changes one practice, which can start from any plan. With `name` it changes a custom plan.
  */
-export default function Builder({ title, library, start, plans, plan: first, name, drills: before, cancel = 'Cancel', onSave, onDone }) {
+export default function Builder({ title, library, start, plans, plan: first, name, drills: before, favorites = [], cancel = 'Cancel', onSave, onDone }) {
   const [plan, setPlan] = useState(first);
   const [label, setLabel] = useState(name);
   const [drills, setDrills] = useState(before);
   const [picked, setPicked] = useState(null); // { key } from the menu, or { slot }
   const [said, setSaid] = useState('');
   const { busy, error, run } = useAction();
-  const choices = menu(library);
+  const liked = (d) => favorites.includes(d.key);
+  const choices = menu(library).sort((a, b) => liked(b) - liked(a)); // favorites first
   const nameOf = (key) => choices.find((d) => d.key === key)?.name;
 
   const place = (from, slot) => {
@@ -97,6 +99,12 @@ export default function Builder({ title, library, start, plans, plan: first, nam
               >
                 <Still name={d.key} />
                 {d.name}
+                {liked(d) && (
+                  <span className="liked">
+                    <HeartShape />
+                    <span className="hidden">, a favorite</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>

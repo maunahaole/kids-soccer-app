@@ -36,11 +36,14 @@ class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
         fields = ["id", "team", "first_name"]
 
 
+def drill_keys():
+    return {FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
+
+
 def check_drills(drills):
     if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
         raise serializers.ValidationError(f"Send one drill for each of the {PERIODS} periods.")
-    known = {"", FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
-    if not known.issuperset(drills):
+    if not {"", *drill_keys()}.issuperset(drills):
         raise serializers.ValidationError("That drill isn't in the menu.")
     return drills
 
@@ -100,6 +103,16 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
         if end <= start:
             raise serializers.ValidationError({"end": "It has to end after it starts."})
         return data
+
+
+class FavoriteInput(serializers.Serializer):
+    drill = serializers.CharField()
+    favorite = serializers.BooleanField()
+
+    def validate_drill(self, drill):
+        if drill not in drill_keys():
+            raise serializers.ValidationError("That drill isn't in the bank.")
+        return drill
 
 
 class AttendanceInput(serializers.Serializer):

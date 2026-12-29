@@ -236,6 +236,17 @@ class CoachTests(TeamTestCase):
         practice.refresh_from_db()
         self.assertIsNone(practice.team_plan)
 
+    def test_everyone_keeps_their_own_favorite_drills(self):
+        url = f"/api/teams/{self.team.id}/favorite/"
+        favorite = lambda user, drill, on: self.as_(user).post(url, {"drill": drill, "favorite": on}, format="json")
+        self.assertEqual(favorite(self.parent, "nothing", True).status_code, 400)
+        favorite(self.parent, "match", True)
+        favorite(self.parent, "match", True)
+        self.assertEqual(favorite(self.parent, "free", True).json()["me"]["favorites"], ["match", "free"])
+        self.assertEqual(favorite(self.parent, "match", False).json()["me"]["favorites"], ["free"])
+        page = self.as_(self.coach).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertEqual(page["me"]["favorites"], [])
+
     def test_an_event_has_to_end_after_it_starts(self):
         response = self.as_(self.coach).patch(f"/api/events/{self.game.id}/", {"end": "09:00"})
         self.assertEqual(response.status_code, 400)
