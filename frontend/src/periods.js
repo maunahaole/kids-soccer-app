@@ -5,7 +5,7 @@ export const EXTRAS = [
     key: 'free',
     name: 'Free play',
     setup: 'the whole field, with the two nets already up.',
-    how: 'Players scrimmage each other as they arrive, a lot like the 3v3 match. Start with 1v1 and add players as they come. No coaching, just playing.',
+    how: 'Players scrimmage 2v2 as they arrive, and more jump in as they come. No coaching, just playing.',
   },
 ];
 
@@ -39,7 +39,7 @@ export function details(key, library, plan) {
   const drill = menu(library).find((d) => d.key === key);
   if (!drill) return null;
   if (key === 'match') return { ...drill, picture: key, learning: plan?.match_learning, cues: plan?.match_cues };
-  if (key === 'free') return { ...drill, picture: 'match' };
+  if (key === 'free') return { ...drill, picture: key };
   const here = plan?.activities.find((a) => a.drill === key);
   if (here) return { ...drill, name: here.title || drill.name, picture: here.picture || key, today: here.today, learning: here.learning, cues: here.cues };
   // Not in this week's plan, so use what it teaches in another week.

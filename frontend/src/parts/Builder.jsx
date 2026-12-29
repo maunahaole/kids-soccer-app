@@ -95,7 +95,7 @@ export default function Builder({ title, library, start, plans, plan: first, nam
                 className={drag?.from.key === d.key ? 'moving' : ''}
                 {...grab({ key: d.key }, () => tapDrill(d.key))}
               >
-                <Still name={d.key === 'free' ? 'match' : d.key} />
+                <Still name={d.key} />
                 {d.name}
               </button>
             ))}
