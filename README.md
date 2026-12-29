@@ -42,21 +42,29 @@ Run the tests with `python manage.py test` in `backend`, and check the front end
 
 ## Put it online for free
 
-This uses [Render](https://render.com) for the app and [Neon](https://neon.com) for the database. In December 2026 both had free plans that don't ask for a card. The database is at Neon because Render deletes free databases after 30 days.
+This uses [Vercel](https://vercel.com) for the app and [Neon](https://neon.com) for the database. In December 2026 both had free plans. Vercel's is for personal, non-commercial use.
 
-1. **Database.** Make a project at Neon and copy its connection string. It starts with `postgresql://`.
-2. **App.** In Render, choose **New > Blueprint** and pick your copy of this repository. Render reads [render.yaml](render.yaml) and asks for a few values. Paste the connection string into `DATABASE_URL`. The Google and email values can stay empty for now.
-3. **Check your time zone.** `TIME_ZONE` in `render.yaml` is `Pacific/Honolulu`. Change it if you're somewhere else.
-4. Open the address Render gives you, make an account and start your team.
+1. **Database.** Make a project at Neon in the region **AWS US East 1 (N. Virginia)**, which is close to where Vercel runs the app. Copy its connection string. It starts with `postgresql://`.
+2. **App.** In Vercel, choose **Add New > Project** and import your copy of this repository. Leave the build settings and root directory as they are, because [vercel.json](vercel.json) has them. Before you deploy, add these environment variables, for **Production** only:
 
-A free app at Render goes to sleep after 15 minutes without visitors, and the next open takes about a minute. The app shows each family their last saved copy in the meantime.
+   | Name | Value |
+   | --- | --- |
+   | `DATABASE_URL` | the connection string from Neon |
+   | `SECRET_KEY` | 50 or more random characters, for example from a password manager |
+   | `TIME_ZONE` | your time zone, such as `Pacific/Honolulu` |
+
+3. Deploy, open the address Vercel gives you, make an account and start your team.
+
+Every push to `main` updates the app and its database tables. After you change a variable, redeploy. If you add your own domain, set `ALLOWED_HOSTS` to every address the app should answer to, separated by commas.
+
+**Render instead:** choose **New > Blueprint** and pick your repository. [render.yaml](render.yaml) has the settings, including the time zone. A free app there sleeps after 15 minutes without visitors, and the next open takes about a minute.
 
 ### Google sign-in (free)
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), make a project and an OAuth client of type **Web application**.
-2. Add this redirect address, with your own app's name: `https://YOUR-APP.onrender.com/accounts/google/login/callback/`
+2. Add this redirect address, with your own app's name: `https://YOUR-APP.vercel.app/accounts/google/login/callback/`
    For your own computer, add `http://localhost:5173/accounts/google/login/callback/` too.
-3. Put the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, in Render or in `backend/.env`.
+3. Put the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, in Vercel or in `backend/.env`.
 4. Publish the consent screen, or only test users can sign in.
 
 ### Email codes (free)

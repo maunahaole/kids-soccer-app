@@ -13,8 +13,11 @@ SECRET_KEY = os.getenv("SECRET_KEY") or ("only-for-development" if DEBUG else ""
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set SECRET_KEY, or copy .env.example to .env for local development.")
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
-if host := os.getenv("RENDER_EXTERNAL_HOSTNAME"):  # set by Render
-    ALLOWED_HOSTS.append(host)
+ON_VERCEL = bool(os.getenv("VERCEL"))
+# Render and Vercel say which addresses they gave the app.
+for name in ("RENDER_EXTERNAL_HOSTNAME", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL"):
+    if host := os.getenv(name):
+        ALLOWED_HOSTS.append(host)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -64,7 +67,18 @@ TEMPLATES = [
 ]
 
 # SQLite for development. Set DATABASE_URL to use Postgres.
-DATABASES = {"default": dj_database_url.config(default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}", conn_health_checks=True)}
+if ON_VERCEL and not os.getenv("DATABASE_URL"):
+    raise ImproperlyConfigured("Set DATABASE_URL in Vercel. Files don't last there, so SQLite would lose everything.")
+DATABASES = {
+    "default": dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_health_checks=True,
+        disable_server_side_cursors=True,  # Neon's pooled address doesn't support them
+    )
+}
+if ON_VERCEL:
+    # Vercel can run several copies of the app, so they count sign-in attempts together.
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "cache"}}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": f"django.contrib.auth.password_validation.{name}"}
@@ -140,7 +154,7 @@ ACCOUNT_PASSWORD_RESET_BY_CODE_TIMEOUT = 15 * 60
 ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 ACCOUNT_ADAPTER = "teams.accounts.AccountAdapter"
 # The header your host puts the visitor's address in, used to slow down password guessing.
-CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "")
+CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER") or ("X-Real-IP" if ON_VERCEL else "")
 
 # A sign-in button shows up once its keys are set.
 SOCIALACCOUNT_PROVIDERS = {}
