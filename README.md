@@ -119,8 +119,9 @@ It needs a computer with Chrome, Edge or Firefox. The page walks a coach through
 | `backend/teams/rotation.py` | The playing time planner. It's plain Python with no Django in it |
 | `backend/library` | Drills, skills, shapes and practice plans. The words are in `content/library.json`: edit them and run `python manage.py load_library` |
 | `frontend/src/pages` | One file per screen |
-| `frontend/src/drills` | The moving pictures. `pictures.json` holds the hand-drawn pieces and where everyone runs |
-| `frontend/src/import` | Reads a coach's files and asks Ollama what's in them |
+| `backend/teams/drafts.py` | What a model is told when it writes a drill card, and the calls to Claude and OpenAI |
+| `frontend/src/drills` | The moving pictures. `pictures.json` holds the hand-drawn pieces and where everyone runs, and `make.js` draws a coach's own drills |
+| `frontend/src/import` | Talks to Ollama, and reads a coach's files with it |
 | `frontend/public/sw.js` | Lets the app open without a signal |
 
 Accounts are handled by [django-allauth](https://docs.allauth.org).
