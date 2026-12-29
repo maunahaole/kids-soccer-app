@@ -6,6 +6,7 @@ import { PictureParts, Still } from './Picture';
 import Problem from './Problem';
 import { useAction } from './useAction';
 
+const PARTS = { 0: 'Before practice', 1: 'Practice', 7: 'After practice' }; // the heading above a period
 const EDGE = 130; // how close to the top or bottom a drag starts to scroll the page
 
 /** A coach drags drills from the menu into the periods. Tapping a drill and then a period does the same. */
@@ -93,7 +94,7 @@ export default function Builder({ practice, library, reload, onDone }) {
         </div>
         <ol className="periods">
           {drills.map((key, n) => (
-            <li key={n} data-slot={n} className={drag?.over === n ? 'over' : ''}>
+            <li key={n} data-slot={n} data-part={PARTS[n]} className={drag?.over === n ? 'over' : ''}>
               <Period n={n} practice={practice} />
               <button
                 type="button"
@@ -122,7 +123,7 @@ export default function Builder({ practice, library, reload, onDone }) {
               )}
             </li>
           ))}
-          <li>
+          <li data-part={PARTS[7]}>
             <Period n={7} practice={practice} />
             <span className="fixed">Cool-down and chat, 2 minutes</span>
           </li>

@@ -135,6 +135,33 @@ function Plan({ plan, library, practice, onBuild }) {
     if (!practice) return label;
     return from ? `${label}, ${clock(practice.start, startsAt(from))}` : `${label}, before ${clock(practice.start)}`;
   };
+  const cards = blocks(drills);
+  const card = ({ key, from, to }) => {
+    const game = details(key, library, plan);
+    if (!game) return null;
+    return (
+      <article className="card drillcard" key={from}>
+        <Picture name={game.picture} label={game.name} top={when(from, to)} />
+        <h3>{game.name}</h3>
+        {game.setup && (
+          <p>
+            <b>Setup:</b> {game.setup}
+          </p>
+        )}
+        <p>
+          {game.how}
+          {key === 'match' && to > from && ' The teams switch sides halfway through.'}
+        </p>
+        {game.today && (
+          <p>
+            <b>{game.today}</b>
+          </p>
+        )}
+        {game.learning && <Learning text={game.learning} cues={game.cues} />}
+        {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
+      </article>
+    );
+  };
   return (
     <section>
       <PictureParts />
@@ -145,9 +172,10 @@ function Plan({ plan, library, practice, onBuild }) {
           Change the drills
         </button>
       )}
+      <h3 className="part">Before practice</h3>
       <div className="grid">
         <article className="card drillcard">
-          <Picture name="field" label="Field setup" top="Before practice" />
+          <Picture name="field" label="Field setup" top="First" />
           <h3>Field setup</h3>
           <p>The field goes up first and stays up all practice. Every game happens inside it.</p>
           <ul>
@@ -157,32 +185,12 @@ function Plan({ plan, library, practice, onBuild }) {
             <li>Red and blue pinnies</li>
           </ul>
         </article>
-        {blocks(drills).map(({ key, from, to }) => {
-          const game = details(key, library, plan);
-          if (!game) return null;
-          return (
-            <article className="card drillcard" key={from}>
-              <Picture name={game.picture} label={game.name} top={when(from, to)} />
-              <h3>{game.name}</h3>
-              {game.setup && (
-                <p>
-                  <b>Setup:</b> {game.setup}
-                </p>
-              )}
-              <p>
-                {game.how}
-                {key === 'match' && to > from && ' The teams switch sides halfway through.'}
-              </p>
-              {game.today && (
-                <p>
-                  <b>{game.today}</b>
-                </p>
-              )}
-              {game.learning && <Learning text={game.learning} cues={game.cues} />}
-              {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
-            </article>
-          );
-        })}
+        {cards.filter((b) => b.from === 0).map(card)}
+      </div>
+      <h3 className="part">Practice</h3>
+      <div className="grid">{cards.filter((b) => b.from > 0).map(card)}</div>
+      <h3 className="part">After practice</h3>
+      <div className="grid">
         <article className="card drillcard">
           <Picture name="circle" label="Cool-down and chat" top={when(7)} />
           <h3>Cool-down and chat</h3>

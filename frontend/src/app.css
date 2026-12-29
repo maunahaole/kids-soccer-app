@@ -162,6 +162,8 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .pills button { min-height: 46px; padding: 4px 18px; border: 2px solid var(--mark); border-radius: 99px; background: none; font-weight: 600; }
 .pills [aria-pressed=true] { background: var(--pitch); border-color: var(--pitch); color: #fff; }
 
+.part { margin-top: 32px; padding-top: 16px; border-top: 3px solid var(--mark); font-size: 26px; }
+
 /* Building a practice */
 .hidden { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .builder > label { display: grid; gap: 4px; max-width: 420px; margin-top: 14px; }
@@ -178,6 +180,8 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .still svg { display: block; width: 100%; height: 100%; }
 .periods { margin: 0; padding: 0; list-style: none; }
 .periods li { display: grid; grid-template-columns: 62px minmax(0, 1fr) 44px; gap: 8px; align-items: center; min-height: 58px; padding: 4px 0; }
+.periods [data-part]::before { content: attr(data-part); grid-column: 1 / -1; font: 700 20px/1.1 var(--head); }
+.periods [data-part]:not(:first-child) { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .when { display: grid; line-height: 1.1; }
 .when b { font: 700 22px/1 var(--head); }
 .when small { font-size: 14px; white-space: nowrap; }
