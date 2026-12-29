@@ -12,6 +12,16 @@ export function PictureParts() {
   );
 }
 
+/** A small picture that doesn't move, for a menu. */
+export function Still({ name }) {
+  const box = useRef(null);
+  const html = useMemo(() => ({ __html: drill(name) }), [name]);
+  useEffect(() => {
+    moment(box.current.firstElementChild, -1);
+  }, [name]);
+  return <span ref={box} className="still" aria-hidden="true" dangerouslySetInnerHTML={html} />;
+}
+
 let stopOther = null;
 
 /** A drill, shape or skill picture. It rests on its setup, and Play moves it until Stop. One plays at a time. */

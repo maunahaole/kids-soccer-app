@@ -196,6 +196,19 @@ class CoachTests(TeamTestCase):
         self.act(self.coach, "season", data)
         self.assertEqual(practices.count(), 9)
 
+    def test_a_coach_picks_the_drills_for_a_practice(self):
+        call_command("load_library", verbosity=0)
+        practice = self.event(days=7, kind=Event.PRACTICE)
+        url, drills = f"/api/events/{practice.id}/", ["free", "gate", "pin", "", "yard", "match", "match"]
+        save = lambda who, value: self.as_(who).patch(url, {"drills": value}, format="json").status_code  # noqa: E731
+        self.assertEqual(save(self.parent, drills), 404)
+        for bad in (drills[:6], ["nothing"] * 7, [1] * 7, "gate", {"gate": 1}, None):
+            self.assertEqual(save(self.coach, bad), 400, bad)
+        self.assertEqual(save(self.coach, drills), 200)
+        page = self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").json()
+        self.assertEqual(next(e for e in page["events"] if e["id"] == practice.id)["drills"], drills)
+        self.assertEqual(save(self.coach, []), 200)
+
     def test_an_event_has_to_end_after_it_starts(self):
         response = self.as_(self.coach).patch(f"/api/events/{self.game.id}/", {"end": "09:00"})
         self.assertEqual(response.status_code, 400)

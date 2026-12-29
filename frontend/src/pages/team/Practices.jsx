@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
+import { blocks, details, drillsOf, planDrills, startsAt } from '../../periods';
 import Attendance from '../../parts/Attendance';
+import Builder from '../../parts/Builder';
 import DayPicker from '../../parts/DayPicker';
 import Picture, { PictureParts } from '../../parts/Picture';
 import Place from '../../parts/Place';
@@ -9,11 +11,12 @@ import { useSaved } from '../../useSaved';
 
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
-export default function Practices({ page, onChange }) {
+export default function Practices({ page, onChange, reload }) {
   const { data: library, error } = useSaved('/api/library/');
   const practices = page.events.filter((e) => e.kind === 'practice');
   const next = upcoming(practices, page.today);
   const [picked, setPicked] = useState(null);
+  const [building, setBuilding] = useState(null); // the practice a coach is changing
 
   if (!practices.length)
     return (
@@ -27,6 +30,8 @@ export default function Practices({ page, onChange }) {
   const practice = practices[at];
   const planFor = (event) => library?.plans.find((p) => p.id === event.plan);
   const plan = planFor(practice);
+  const drills = drillsOf(practice, plan);
+  const build = page.me.role === 'coach' ? () => setBuilding(practice.id) : undefined;
 
   return (
     <>
@@ -70,15 +75,29 @@ export default function Practices({ page, onChange }) {
       </div>
       <main className="in">
         {error && !library && <p role="alert">{error.message}</p>}
-        {library && !plan && <Plans library={library} page={page} />}
-        {plan && <Plan key={plan.id} plan={plan} library={library} practice={practice} />}
-        {library && <Season practices={practices} at={at} library={library} planFor={planFor} />}
+        {library && building === practice.id && (
+          <Builder key={practice.id} practice={practice} library={library} reload={reload} onDone={() => setBuilding(null)} />
+        )}
+        {library && building !== practice.id && drills && <Plan key={practice.id} plan={plan} library={library} practice={practice} onBuild={build} />}
+        {library && building !== practice.id && !drills && (
+          <section>
+            <h2>What happens at practice</h2>
+            {build ? (
+              <button className="btn" onClick={build}>
+                Pick the drills
+              </button>
+            ) : (
+              <p>The coach hasn’t picked the drills yet.</p>
+            )}
+          </section>
+        )}
+        {library && !building && <Season practices={practices} at={at} library={library} planFor={planFor} />}
       </main>
     </>
   );
 }
 
-/** Every plan, for a team with nothing scheduled or a practice without a plan. */
+/** Every plan, for a team with nothing scheduled yet. */
 function Plans({ library, page }) {
   const [week, setWeek] = useState(library.plans[0]?.week);
   const plan = library.plans.find((p) => p.week === week);
@@ -91,7 +110,7 @@ function Plans({ library, page }) {
           Pick a week to see its drills.{' '}
           {page.me.role === 'coach' && (
             <>
-              To put them on your schedule, go to <Link to={`/team/${page.team.id}/manage`}>Manage</Link> and press <b>Add the weekly practices</b>.
+              To put them on your schedule, go to <Link to={`/team/${page.team.id}/manage`}>Manage</Link> and press <b>Add the weekly practices</b>. Then you can drag drills in and out of each one.
             </>
           )}
         </p>
@@ -108,17 +127,27 @@ function Plans({ library, page }) {
   );
 }
 
-/** One practice: four games of 10 minutes, a match in two halves, and a circle to finish. */
-function Plan({ plan, library, practice }) {
-  const time = (minutes) => (practice ? clock(practice.start, minutes) : minutes ? `After ${minutes} minutes` : 'Start');
+/** One practice, period by period. Without a practice it shows the plan with minutes instead of times. */
+function Plan({ plan, library, practice, onBuild }) {
+  const drills = practice ? drillsOf(practice, plan) : planDrills(plan);
+  const when = (from, to = from) => {
+    const label = from === to ? `Period ${from}` : `Periods ${from} to ${to}`;
+    if (!practice) return label;
+    return from ? `${label}, ${clock(practice.start, startsAt(from))}` : `${label}, before ${clock(practice.start)}`;
+  };
   return (
     <section>
       <PictureParts />
       <h2>What happens at practice</h2>
-      <p className="dim">Every skill is taught through games of about 10 minutes, with water breaks in between. Press Play on a picture to watch it move.</p>
+      <p className="dim">Skills are taught through games of about 10 minutes, with water breaks in between. Press Play on a picture to watch it move.</p>
+      {onBuild && (
+        <button className="btn outline" onClick={onBuild}>
+          Change the drills
+        </button>
+      )}
       <div className="grid">
         <article className="card drillcard">
-          <Picture name="field" label="Field setup" top={practice ? `Before ${time(0)}` : 'Before practice'} />
+          <Picture name="field" label="Field setup" top="Before practice" />
           <h3>Field setup</h3>
           <p>The field goes up first and stays up all practice. Every game happens inside it.</p>
           <ul>
@@ -128,40 +157,41 @@ function Plan({ plan, library, practice }) {
             <li>Red and blue pinnies</li>
           </ul>
         </article>
-        {plan.activities.map((a, i) => {
-          const game = library.drills.find((d) => d.key === a.drill);
-          const title = a.title || game.name;
+        {blocks(drills).map(({ key, from, to }) => {
+          const game = details(key, library, plan);
+          if (!game) return null;
           return (
-            <article className="card drillcard" key={a.drill}>
-              <Picture name={a.picture || a.drill} label={title} top={time(i * 10)} />
-              <h3>{title}</h3>
-              <p>
-                <b>Setup:</b> {game.setup}
-              </p>
-              <p>{game.how}</p>
-              {a.today && (
+            <article className="card drillcard" key={from}>
+              {game.picture ? <Picture name={game.picture} label={game.name} top={when(from, to)} /> : <p className="st">{when(from, to)}</p>}
+              <h3>{game.name}</h3>
+              {game.setup && (
                 <p>
-                  <b>{a.today}</b>
+                  <b>Setup:</b> {game.setup}
                 </p>
               )}
-              <Learning text={a.learning} cues={a.cues} />
+              <p>
+                {game.how}
+                {key === 'match' && to > from && ' The teams switch sides halfway through.'}
+              </p>
+              {game.today && (
+                <p>
+                  <b>{game.today}</b>
+                </p>
+              )}
+              {game.learning && <Learning text={game.learning} cues={game.cues} />}
               {game.video && <a href={`https://aysou.video/${game.video}`}>Watch AYSO’s animation</a>}
             </article>
           );
         })}
         <article className="card drillcard">
-          <Picture name="match" label="3v3 match" top={time(40)} />
-          <h3>3v3 match</h3>
-          <p>
-            <b>Setup:</b> the whole field, with the two nets.
-          </p>
-          <p>Red against blue, with no goalkeepers. {practice ? `At ${time(50)}` : 'Halfway through'} the teams switch sides for the second half.</p>
-          <Learning text={plan.match_learning} cues={plan.match_cues} />
+          <Picture name="circle" label="Cool-down and chat" top={when(7)} />
+          <h3>Cool-down and chat</h3>
+          <p>Two minutes for a gentle stretch, a question about the day, a quick shout-out for every player and a team cheer.</p>
         </article>
         <article className="card drillcard">
-          <Picture name="circle" label="Circle up" top={time(60)} />
-          <h3>Circle up</h3>
-          <p>Two minutes for a gentle stretch, a question about the day, a quick shout-out for every player and a team cheer.</p>
+          <p className="st">{when(8)}</p>
+          <h3>Cleanup</h3>
+          <p>The players collect the balls, cones and pinnies.</p>
         </article>
       </div>
     </section>
@@ -184,15 +214,16 @@ function Learning({ text, cues }) {
 }
 
 function Season({ practices, at, library, planFor }) {
-  const planned = practices.filter(planFor);
+  const drillsFor = (event) => drillsOf(event, planFor(event));
+  const planned = practices.filter(drillsFor);
   if (planned.length < 2) return null;
   const here = practices[at];
   const drills = library.drills.filter((d) => d.key !== 'sideline2');
-  const used = (event, key) => planFor(event).activities.some((a) => a.drill.replace(/2$/, '') === key);
+  const used = (event, key) => drillsFor(event).some((d) => d.replace(/2$/, '') === key);
   return (
     <section>
       <h2>Which games, which day</h2>
-      <p className="dim">Games come back, so players can think about the skill and not the rules. Every practice also has a 3v3 match.</p>
+      <p className="dim">Games come back, so players can think about the skill and not the rules.</p>
       <div className="scroll">
         <table>
           <thead>

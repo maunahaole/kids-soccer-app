@@ -1,6 +1,8 @@
 from rest_framework import serializers
 
-from .models import QUARTERS, Attendance, Event, Membership, Player, Team
+from library.models import Drill
+
+from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Membership, Player, Team
 
 
 class OwnTeamMixin:
@@ -50,7 +52,18 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
             "note",
             "opponent",
             "plan",
+            "drills",
         ]
+
+    def validate_drills(self, drills):
+        if drills == []:
+            return drills
+        if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
+            raise serializers.ValidationError(f"Send one drill for each of the {PERIODS} periods.")
+        known = {"", FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True)}
+        if not known.issuperset(drills):
+            raise serializers.ValidationError("That drill isn't in the menu.")
+        return drills
 
     def validate(self, data):
         start = data.get("start") or self.instance.start

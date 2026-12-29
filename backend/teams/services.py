@@ -78,6 +78,7 @@ def team_page(member):
                 "address": e.address,
                 "note": e.note,
                 "plan": e.plan_id,
+                "drills": e.drills,
                 "snack": person(e.snack_by) if e.snack_by else "",
                 "snack_is_mine": e.snack_by_id == member.id,
                 "attendance": {a.player_id: a.status for a in e.attendance.all()},

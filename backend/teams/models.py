@@ -6,6 +6,11 @@ from django.db import models
 from django.db.models import F, Q
 
 QUARTERS = 4
+# A practice has free play before it starts (period 0), then six periods of 10 minutes.
+# After them come a cool-down and cleanup, which are the same every time.
+PERIODS = 7
+# What can go in a period besides the drills in the library.
+FREE_PLAY, MATCH = "free", "match"
 
 
 def new_code():
@@ -80,6 +85,9 @@ class Event(models.Model):
     note = models.CharField(max_length=200, blank=True)
     opponent = models.CharField(max_length=80, blank=True, help_text="Only the coach sees this.")
     plan = models.ForeignKey("library.PracticePlan", null=True, blank=True, on_delete=models.SET_NULL)
+    drills = models.JSONField(
+        default=list, blank=True, help_text="A drill's key for each period, 0 to 6. Empty means the plan's own drills."
+    )
     snack_by = models.ForeignKey(Membership, null=True, blank=True, related_name="snacks", on_delete=models.SET_NULL)
 
     class Meta:

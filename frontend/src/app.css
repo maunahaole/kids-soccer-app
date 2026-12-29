@@ -162,6 +162,36 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .pills button { min-height: 46px; padding: 4px 18px; border: 2px solid var(--mark); border-radius: 99px; background: none; font-weight: 600; }
 .pills [aria-pressed=true] { background: var(--pitch); border-color: var(--pitch); color: #fff; }
 
+/* Building a practice */
+.hidden { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.builder > label { display: grid; gap: 4px; max-width: 420px; margin-top: 14px; }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; margin-top: 18px; }
+.menu { position: sticky; top: 0; z-index: 5; padding: 8px 0 12px; background: var(--bg); }
+.menu > p { margin: 0 0 8px; font-weight: 600; }
+.menu > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.menu button { display: flex; flex-direction: column; gap: 6px; padding: 0 0 8px; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); font-size: 15px; font-weight: 600; line-height: 1.15; text-align: center; align-items: center; }
+/* A finger can still scroll the page from here. Sideways drags take a drill out, and the grip moves one up or down. */
+.menu button, .slot { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.menu button:not(:disabled), .slot:not(.empty) { cursor: grab; }
+.menu [aria-pressed=true] { border-color: var(--mark); box-shadow: 0 0 0 2px var(--mark); }
+.still, .nopic { display: block; width: 100%; aspect-ratio: 400 / 270; pointer-events: none; }
+.still svg { display: block; width: 100%; height: 100%; }
+.nopic { display: grid; place-content: center; background: var(--pitch); color: #fff; font: 700 18px/1 var(--head); }
+.periods { margin: 0; padding: 0; list-style: none; }
+.periods li { display: grid; grid-template-columns: 62px minmax(0, 1fr) 44px; gap: 8px; align-items: center; min-height: 58px; padding: 4px 0; }
+.when { display: grid; line-height: 1.1; }
+.when b { font: 700 22px/1 var(--head); }
+.when small { font-size: 14px; white-space: nowrap; }
+.slot, .fixed { min-height: 50px; padding: 8px 14px; border: 2px solid var(--mark); border-radius: 10px; background: var(--soft); font-weight: 600; line-height: 1.15; text-align: left; }
+.slot, .fixed { display: flex; align-items: center; justify-content: space-between; }
+.fixed { border-color: transparent; }
+.grip { flex: none; width: 44px; height: 46px; margin: -8px -14px -8px 8px; touch-action: none; background: radial-gradient(circle, currentColor 2px, transparent 2.5px) 0 0 / 9px 9px content-box; padding: 14px 13px; opacity: .55; }
+.slot.empty { border-style: dashed; background: none; color: var(--dim); font-weight: 400; }
+.slot[aria-pressed=true], .over .slot { background: var(--sun); color: var(--dark); border-color: var(--dark); }
+.moving { opacity: .4; }
+.clear { min-height: 44px; border: 0; background: none; font-size: 26px; line-height: 1; }
+.ghost { position: fixed; z-index: 20; left: 0; top: 0; padding: 10px 18px; border-radius: 10px; background: var(--sun); color: var(--dark); font-weight: 600; box-shadow: 0 6px 18px #0006; pointer-events: none; white-space: nowrap; }
+
 /* Lists and the season table */
 .rows { margin: 14px 0 0; padding: 0; list-style: none; }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 54px; padding: 4px 0; border-top: 1px solid var(--line); }
@@ -186,5 +216,10 @@ td i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; bac
   .tabs { position: fixed; z-index: 10; inset: auto 0 0; flex-wrap: nowrap; gap: 0; margin: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--pitch); border-top: 1px solid #ffffff40; }
   .tabs a { flex: 1 1 0; min-height: 52px; padding: 4px 2px; border: 0; font-size: 15px; }
   #root:has(.tabs) { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
+  .bench { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  /* The menu slides sideways. Dragging a drill down takes it out. */
+  .menu { margin: 0 -16px; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); }
+  .menu > div { display: flex; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; }
+  .menu button { flex: 0 0 116px; touch-action: pan-x; }
   .k { grid-template-columns: 76px minmax(0, 1fr) 130px; gap: 10px; }
 }
