@@ -58,7 +58,7 @@ button:disabled { opacity: .55; cursor: default; }
 label { font-weight: 600; }
 .form label, .line label { display: grid; gap: 4px; }
 label small { font-weight: 400; }
-input:not([type=checkbox]), select { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+input:not([type=checkbox]), select, textarea { width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
 input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: var(--pitch); }
 .line { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
 code { font-size: 16px; overflow-wrap: anywhere; user-select: all; }
@@ -175,6 +175,26 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .heart[aria-pressed=true] svg, .liked svg { fill: #e63946; stroke: #e63946; }
 .liked { position: absolute; top: 4px; right: 4px; display: grid; place-content: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; }
 .liked svg { width: 17px; height: 17px; }
+
+/* Adding from a file */
+.reader label small, .check small { color: var(--dim); }
+.drop { place-items: center; padding: 26px 16px; border: 2px dashed var(--mark); border-radius: 12px; text-align: center; cursor: pointer; }
+.drop.over, .drop:hover { background: var(--soft); }
+.drop:focus-within { outline: 3px solid var(--mark); outline-offset: 2px; }
+.drop input[type=file] { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+.reader .card code { display: block; margin: 6px 0; overflow-wrap: anywhere; }
+.names-in, .days-in { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.names-in { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.names-in li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 10px; align-items: center; }
+.names-in small { grid-column: 2; }
+.days-in li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px; border-radius: 12px; background: var(--soft); }
+.days-in :is(input, select):not([type=checkbox]) { width: auto; }
+.days-in label { display: flex; align-items: center; gap: 6px; }
+.days-in .wide { flex: 1 1 180px; min-width: 0; }
+.days-in small { flex-basis: 100%; }
+.check .unsure { color: var(--bad); font-weight: 600; }
+.check :disabled { opacity: .5; }
+.early input { max-width: 120px; }
 
 /* Schedule, plans and drill bank */
 .views { background: var(--soft); border-bottom: 1px solid var(--line); }

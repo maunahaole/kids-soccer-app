@@ -7,7 +7,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,6 +20,7 @@ from .serializers import (
     ChildrenInput,
     EventSerializer,
     FavoriteInput,
+    ImportInput,
     JoinInput,
     MeInput,
     MemberInput,
@@ -189,6 +190,23 @@ class TeamViewSet(viewsets.ModelViewSet):
         )
         serializer.is_valid(raise_exception=True)
         services.schedule_season(member.team, serializer.validated_data)
+        return self.page(member)
+
+    @action(detail=True, methods=["post"], url_path="import")
+    def add_many(self, request, pk=None):
+        """Add the players and days a coach checked, all of them or none."""
+        member, data = self.member(), checked(ImportInput, request)
+        rows = [(PlayerSerializer, row, row.get("first_name")) for row in data["players"]]
+        rows += [(EventSerializer, row, row.get("date")) for row in data["events"]]
+        with transaction.atomic():
+            for serializer_class, row, name in rows:
+                serializer = serializer_class(
+                    data={**row, "team": member.team_id}, context=self.get_serializer_context()
+                )
+                if not serializer.is_valid():
+                    problem = next(iter(serializer.errors.values()))[0]
+                    raise ValidationError(f"{name or 'One row'}: {problem}")
+                serializer.save()
         return self.page(member)
 
     @action(detail=True, methods=["post"], url_path="member")

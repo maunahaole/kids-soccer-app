@@ -8,6 +8,7 @@ A free app for a kids' soccer team. Families add it to their phone's home screen
 - **Skills**: eight basics step by step, and named 3v3 shapes young players can remember
 
 Coaches manage the roster and schedule in the app, drag drills into each practice, keep favorite drills, change the weekly plans or make their own, swap players on game day, and invite families with one link.
+They can also add a roster or schedule from a PDF, Excel or Word file, photo or pasted text (see [Reading files](#reading-files)).
 Games and practices can also show up in Google Calendar or Apple Calendar.
 
 The front end is React with Vite. The backend is Django with Django REST framework. All the names in this repository are made up.
@@ -88,6 +89,12 @@ It's built in but switched off, because Apple only offers it to members of its p
 - The calendar link has the schedule and places on it, but no names.
 - Never commit `backend/.env` or a database file. Both are in `.gitignore`.
 
+## Reading files
+
+**Manage > Add from a file** reads a coach's own files with [Ollama](https://ollama.com), a free program that runs a language model on the coach's computer. The file is never uploaded: the browser opens it, asks the model, and shows what it found. The app saves only the first names and days the coach approves.
+
+It needs a computer with Chrome, Edge or Firefox. The page walks a coach through installing Ollama, letting the site use it (`OLLAMA_ORIGINS`), and downloading the model (about 5 GB). To use another model by default, change `MODEL` in `frontend/src/import/ollama.js`.
+
 ## How it's put together
 
 | Where | What |
@@ -97,6 +104,7 @@ It's built in but switched off, because Apple only offers it to members of its p
 | `backend/library` | Drills, skills, shapes and practice plans. The words are in `content/library.json`: edit them and run `python manage.py load_library` |
 | `frontend/src/pages` | One file per screen |
 | `frontend/src/drills` | The moving pictures. `pictures.json` holds the hand-drawn pieces and where everyone runs |
+| `frontend/src/import` | Reads a coach's files and asks Ollama what's in them |
 | `frontend/public/sw.js` | Lets the app open without a signal |
 
 Accounts are handled by [django-allauth](https://docs.allauth.org).

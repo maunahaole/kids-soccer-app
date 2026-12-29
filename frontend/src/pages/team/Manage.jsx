@@ -8,11 +8,13 @@ import { useAction } from '../../parts/useAction';
 import { choiceOf, planOf, plansOf } from '../../periods';
 import { useSession } from '../../session';
 import { useSaved } from '../../useSaved';
+import Import from './Import';
 
 export default function Manage(props) {
   return (
     <main className="in">
       <Invite {...props} />
+      <Import {...props} />
       <Roster {...props} />
       <Schedule {...props} />
       <Members {...props} />

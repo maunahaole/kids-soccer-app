@@ -236,6 +236,23 @@ class CoachTests(TeamTestCase):
         practice.refresh_from_db()
         self.assertIsNone(practice.team_plan)
 
+    def test_a_coach_adds_a_roster_and_schedule_at_once(self):
+        day = {"date": "2030-01-09", "start": "10:00", "end": "11:00", "arrive_minutes": 15, "location": "Sample Park"}
+        game, practice = {**day, "kind": "game", "opponent": "Red Foxes"}, {**day, "kind": "practice", "date": "2030-01-11"}
+        before = self.team.players.count(), self.team.events.count()
+        send = lambda who, players, events: self.act(  # noqa: E731
+            who, "import", {"players": [{"first_name": p} for p in players], "events": events}
+        )
+        self.assertEqual(send(self.parent, ["Zoe"], []).status_code, 404)
+        bad = send(self.coach, ["Zoe"], [game, {**practice, "end": "09:00"}])
+        self.assertEqual(bad.json(), ["2030-01-11: It has to end after it starts."])
+        self.assertEqual(send(self.coach, ["Zoe", "Zoe"], []).status_code, 400)
+        self.assertEqual((self.team.players.count(), self.team.events.count()), before)  # all or nothing
+        elsewhere = Team.objects.create(name="Other", coach_name="Coach Lee")
+        page = send(self.coach, ["Zoe"], [game, {**practice, "team": elsewhere.id}]).json()
+        self.assertEqual((len(page["players"]), len(page["events"])), (before[0] + 1, before[1] + 2))
+        self.assertEqual(elsewhere.events.count(), 0)
+
     def test_everyone_keeps_their_own_favorite_drills(self):
         url = f"/api/teams/{self.team.id}/favorite/"
         favorite = lambda user, drill, on: self.as_(user).post(url, {"drill": drill, "favorite": on}, format="json")

@@ -115,6 +115,11 @@ class FavoriteInput(serializers.Serializer):
         return drill
 
 
+class ImportInput(serializers.Serializer):
+    players = serializers.ListField(child=serializers.DictField(), max_length=40)
+    events = serializers.ListField(child=serializers.DictField(), max_length=150)
+
+
 class AttendanceInput(serializers.Serializer):
     event = serializers.IntegerField()
     player = serializers.IntegerField()
