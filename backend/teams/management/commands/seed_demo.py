@@ -30,7 +30,7 @@ class Command(BaseCommand):
                 "The sample team has a public password, so it only works with DEBUG=1. Online, set DEMO=1 instead: "
                 "each visitor then gets a private copy with no password."
             )
-        call_command("load_library")
+        call_command("load_library", stdout=self.stdout, verbosity=options["verbosity"])
         Team.objects.filter(invite_code=CODE).delete()
         sample_team(demo_user("coach@example.com", "Sam"), demo_user("parent@example.com", "Alex"), invite_code=CODE)
         self.stdout.write(

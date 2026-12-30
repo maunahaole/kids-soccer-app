@@ -72,6 +72,10 @@ if not os.getenv("DATABASE_URL"):
     raise ImproperlyConfigured("Set DATABASE_URL to a PostgreSQL address. The README says how to make a local database.")
 DATABASES = {
     "default": dj_database_url.config(
+        # A warm copy of the app keeps its connection for a minute instead of opening one for every request, and
+        # the health check then notices one the database dropped while it slept. That suits Neon's pooled address
+        # (with -pooler in its host), which apps.py warns about on Vercel: a direct one gives each copy a whole process.
+        conn_max_age=60,
         conn_health_checks=True,
         disable_server_side_cursors=True,  # Neon's pooled address doesn't support them
     )
@@ -115,7 +119,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-# The built front end. In production Django serves it, so the whole app is one free web service.
+# The built front end. In the Docker image (Render) Django serves it, so the whole app is one free web service.
+# On Vercel the front end is served on its own and this folder isn't there.
 FRONTEND = BASE_DIR.parent / "frontend" / "dist"
 if FRONTEND.is_dir():
     WHITENOISE_ROOT = FRONTEND

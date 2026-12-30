@@ -12,8 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import APIException, Throttled
 
-from . import demo
-from .models import DraftDay, TeamDrill
+from .models import DraftDay, TeamDrill, is_demo
 
 log = logging.getLogger(__name__)
 SECONDS = 60  # each try, and there is one more
@@ -95,7 +94,7 @@ class DraftFailed(APIException):
 
 def services_for(team, user):
     """The paid services this person may use for this team. A demo account never may: anyone can make one."""
-    if demo.is_demo(user) or (not settings.DEBUG and team.id not in settings.AI_TEAMS):
+    if is_demo(user) or (not settings.DEBUG and team.id not in settings.AI_TEAMS):
         return []
     keys = {"claude": settings.ANTHROPIC_API_KEY, "openai": settings.OPENAI_API_KEY}
     return [name for name, key in keys.items() if key]

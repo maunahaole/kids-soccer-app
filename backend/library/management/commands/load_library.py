@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from library.models import Drill, PracticePlan, Shape, Skill
+from teams.models import PERIODS
 from teams.services import forget_library_drills
 
 CONTENT = Path(__file__).resolve().parents[2] / "content" / "library.json"
@@ -16,6 +17,14 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         data = json.loads(CONTENT.read_text(encoding="utf-8"))
+        # The app shows a weekly plan as free play, its activities, then the match twice (frontend/src/periods.js),
+        # which is one drill for each period only with exactly this many. Stop here, before the deploy goes live.
+        activities = PERIODS - 3
+        for row in data["plans"]:
+            if len(row["activities"]) != activities:
+                raise CommandError(
+                    f"Week {row['week']} has {len(row['activities'])} activities. Every weekly plan needs {activities}."
+                )
         kept = {name: [row["key"] for row in data[name]] for name in ("drills", "skills", "shapes")}
         weeks = [row["week"] for row in data["plans"]]
         for row in data["drills"]:
@@ -37,4 +46,5 @@ class Command(BaseCommand):
         gone = Drill.objects.exclude(key__in=kept["drills"])
         forget_library_drills(list(gone.values_list("key", flat=True)))
         gone.delete()  # last, because a drill can't go while a plan still uses it
-        self.stdout.write(self.style.SUCCESS("Coaching library loaded."))
+        if options["verbosity"] > 0:
+            self.stdout.write(self.style.SUCCESS("Coaching library loaded."))

@@ -108,6 +108,11 @@ class Demo(models.Model):
         return f"{self.user} since {self.made:%Y-%m-%d %H:%M}"
 
 
+def is_demo(user):
+    """The one copy of this check, next to Demo, so that nothing has to import demo or services for it."""
+    return bool(user and user.pk) and Demo.objects.filter(user_id=user.pk).exists()
+
+
 class TeamPlan(models.Model):
     """A practice plan a coach made: the team's own version of a weekly plan, or a custom one from scratch."""
 

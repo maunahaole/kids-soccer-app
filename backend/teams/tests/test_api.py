@@ -7,7 +7,9 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import caches
 from django.core.management import call_command
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
@@ -436,6 +438,40 @@ class CoachTests(TeamTestCase):
         page = send(self.coach, ["Zoe"], [game, {**practice, "team": elsewhere.id}]).json()
         self.assertEqual((len(page["players"]), len(page["events"])), (before[0] + 1, before[1] + 2))
         self.assertEqual(elsewhere.events.count(), 0)
+
+    def test_an_import_asks_the_database_about_twice_a_player_and_once_for_all_the_days(self):
+        call_command("load_library", verbosity=0)
+        drills = ["free", "gate", "pin", "steal", "yard", "match", "match"]
+        day = {"start": "10:00", "end": "11:00", "location": "Sample Park"}
+        players = [{"first_name": f"Kid {n}"} for n in range(15)]
+        events = [
+            {**day, "date": f"2030-{1 + n // 28:02d}-{1 + n % 28:02d}", "kind": "practice", "drills": drills}
+            if n % 2 else {**day, "date": f"2030-{1 + n // 28:02d}-{1 + n % 28:02d}", "kind": "game"}
+            for n in range(80)
+        ]
+        with CaptureQueriesContext(connection) as queries:
+            page = self.act(self.coach, "import", {"players": players, "events": events}).json()
+        self.assertEqual((len(page["players"]), len(page["events"])), (6 + 15, 1 + 80))
+        # Each player: the name check and the insert. The days go in one insert. The rest is the same for any
+        # import: the coach check, the lock, the limits, the drill menu, the lineups and the page. It was 492.
+        self.assertLessEqual(len(queries), 2 * len(players) + 30)
+        practice = next(e for e in page["events"] if e["kind"] == "practice")
+        self.assertEqual(practice["drills"], drills)
+        bad = self.act(self.coach, "import", {"players": [], "events": [{**events[1], "drills": ["nope"] * 7}]})
+        self.assertEqual(bad.json(), ["2030-01-02: That drill isn't in the menu."])
+
+    def test_the_team_page_is_never_kept_whichever_change_sent_it(self):
+        client = self.as_(self.coach)
+        playing = {"number": 1, "playing": [p.id for p in self.players[:4]]}
+        for response in (
+            client.get(f"/api/teams/{self.team.id}/page/"),
+            self.answer(self.coach, self.players[5]),
+            client.post(f"/api/events/{self.game.id}/quarter/", playing, format="json"),
+            client.post(f"/api/events/{self.game.id}/replan/"),
+            self.act(self.coach, "new-link", {}),
+            self.act(self.coach, "member", {"member": self.other.id, "role": "remove"}),
+        ):
+            self.assertEqual((response.status_code, response["Cache-Control"]), (200, "private, no-store"))
 
     def test_everyone_keeps_their_own_favorite_drills(self):
         url = f"/api/teams/{self.team.id}/favorite/"

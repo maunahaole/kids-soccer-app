@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from . import demo, drafts, services
 from .accounts import client_ip
 from .calendar import calendar_feed
-from .models import Demo, Event, Membership, Player, Team, TeamDrill, TeamPlan, new_code
+from .models import Demo, Event, Membership, Player, Team, TeamDrill, TeamPlan, is_demo
 from .serializers import (
     AttendanceInput,
     ChildrenInput,
@@ -34,6 +34,9 @@ from .serializers import (
     TeamPlanSerializer,
     TeamSerializer,
     drill_keys,
+    room_for_events,
+    room_for_players,
+    row_problem,
 )
 
 
@@ -43,12 +46,22 @@ def checked(serializer_class, request):
     return serializer.validated_data
 
 
+def member_of(team, user):
+    return team.members.select_related("team", "user").get(user=user)
+
+
+def page_response(member, **extra):
+    """The team page, which every change to a team answers with. It has names and, for a coach, the invite code,
+    so nothing on the way may keep a copy."""
+    return Response({**services.team_page(member), **extra}, headers={"Cache-Control": "private, no-store"})
+
+
 def me(user):
     teams = user.memberships.select_related("team").order_by("team__name")
     return {
         "name": user.first_name,
         "email": user.email,
-        "demo": demo.is_demo(user),
+        "demo": is_demo(user),
         "teams": [{"id": m.team_id, "name": m.team.name, "role": m.role} for m in teams],
     }
 
@@ -111,6 +124,8 @@ class DemoView(APIView):
         user, team = demo.start(zone)
         login(request, user, backend="django.contrib.auth.backends.ModelBackend")
         request.session[demo.SESSION] = True
+        # The session ends with the account, so clearing out run-out sessions (demo.purge) takes it too.
+        request.session.set_expiry(settings.DEMO_HOURS * 60 * 60)
         return Response({"me": me(user), "team": team.id}, status=status.HTTP_201_CREATED)
 
 
@@ -183,42 +198,45 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         with transaction.atomic():
-            team = serializer.save(demo=demo.is_demo(self.request.user))
+            team = serializer.save(demo=is_demo(self.request.user))
             team.members.create(user=self.request.user, role=Membership.COACH)
 
     def perform_destroy(self, team):
         team_id = team.id
-        team.delete()
+        with transaction.atomic():
+            services.lock_team(team)  # its players, answers and lineups go with it
+            team.delete()
         services.forget_rotation([team_id])
 
     def perform_update(self, serializer):
         with transaction.atomic():
+            # The row as it is now: saving writes every field, so an older copy would undo new links made meanwhile.
+            serializer.instance = services.lock_team(serializer.instance)
             services.fit_lineups(serializer.save())  # in case the number on the field changed
 
     def member(self):
-        return self.get_object().members.select_related("team", "user").get(user=self.request.user)
-
-    def page(self, member):
-        return Response(services.team_page(member), headers={"Cache-Control": "private, no-store"})
+        return member_of(self.get_object(), self.request.user)
 
     @action(detail=True, url_path="page")
     def team_page(self, request, pk=None):
-        return self.page(self.member())
+        return page_response(self.member())
 
     @action(detail=True, methods=["post"])
     def attendance(self, request, pk=None):
         member, data = self.member(), checked(AttendanceInput, request)
-        event = get_object_or_404(member.team.events, pk=data["event"])
-        player = get_object_or_404(member.team.players, pk=data["player"])
-        services.set_attendance(member, event, player, data["status"])
-        return self.page(member)
+        with transaction.atomic():
+            services.lock_team(member.team)  # before the game and player are read, so neither can go meanwhile
+            event = get_object_or_404(member.team.events, pk=data["event"])
+            player = get_object_or_404(member.team.players, pk=data["player"])
+            services.set_attendance(member, event, player, data["status"])
+        return page_response(member)
 
     @action(detail=True, methods=["post"])
     def snack(self, request, pk=None):
         member, data = self.member(), checked(SnackInput, request)
         event = get_object_or_404(member.team.events, pk=data["event"], kind=Event.GAME)
         services.set_snack(member, event, data["bringing"])
-        return self.page(member)
+        return page_response(member)
 
     @action(detail=True, methods=["post"])
     def children(self, request, pk=None):
@@ -226,7 +244,7 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
         member, data = self.member(), checked(ChildrenInput, request)
         other = get_object_or_404(member.team.members, pk=data.get("member", member.pk))
         services.set_children(member, other, list(member.team.players.filter(pk__in=data["children"])))
-        return self.page(member)
+        return page_response(member)
 
     @action(detail=True, methods=["post"])
     def favorite(self, request, pk=None):
@@ -238,7 +256,7 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
             favorites = Membership.objects.select_for_update().get(pk=member.pk).favorites
             member.favorites = [d for d in favorites if d != data["drill"]] + [data["drill"]] * data["favorite"]
             member.save(update_fields=["favorites"])
-        return self.page(member)
+        return page_response(member)
 
     @action(detail=True)
     def writer(self, request, pk=None):
@@ -266,10 +284,8 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
     def new_link(self, request, pk=None):
         """Turn off the old invite and calendar links, for example if one was posted somewhere public."""
         member = self.member()
-        member.team.invite_code = new_code()
-        member.team.calendar_code = new_code()
-        member.team.save(update_fields=["invite_code", "calendar_code"])
-        return self.page(member)
+        services.rotate_links(member.team)
+        return page_response(member)
 
     @action(detail=True, methods=["post"])
     def season(self, request, pk=None):
@@ -282,25 +298,38 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
         )
         serializer.is_valid(raise_exception=True)
         services.schedule_season(member.team, serializer.validated_data)
-        return self.page(member)
+        return page_response(member)
 
     @action(detail=True, methods=["post"], url_path="import", throttle_scope="import")
     def add_many(self, request, pk=None):
-        """Add the players and days a coach checked, all of them or none."""
+        """Add the players and days a coach checked, all of them or none.
+
+        What is the same for every row is worked out once: that this is the coach's team (self.member), whether
+        there is room for all of them, and the drill menu. Each row is still checked on its own.
+        """
         member, data = self.member(), checked(ImportInput, request)
-        rows = [(PlayerSerializer, row, row.get("first_name")) for row in data["players"]]
-        rows += [(EventSerializer, row, row.get("date")) for row in data["events"]]
+        team, players, events = member.team, data["players"], data["events"]
         with transaction.atomic():
-            for serializer_class, row, name in rows:
-                serializer = serializer_class(
-                    data={**row, "team": member.team_id}, context=self.get_serializer_context()
-                )
+            services.lock_team(team)
+            if players:
+                room_for_players(team, [row.get("first_name") for row in players])
+            if events:
+                room_for_events(team, [row.get("date") for row in events])
+            keys = drill_keys(team) if events else None
+            context = {**self.get_serializer_context(), "team": team, "drill_keys": keys}
+
+            def check(serializer_class, row, name):
+                serializer = serializer_class(data={**row, "team": team.id}, context=context)
                 if not serializer.is_valid():
-                    problem = next(iter(serializer.errors.values()))[0]
-                    raise ValidationError(f"{name or 'One row'}: {problem}")
-                serializer.save()
-            services.fit_lineups(member.team)
-        return self.page(member)
+                    raise ValidationError(row_problem(name, next(iter(serializer.errors.values()))[0]))
+                return serializer
+
+            for row in players:
+                check(PlayerSerializer, row, row.get("first_name")).save()  # one by one, so two Zoes are caught
+            rows = [check(EventSerializer, row, row.get("date")).validated_data for row in events]
+            Event.objects.bulk_create([Event(**row) for row in rows])  # nothing else happens when an event is saved
+            services.fit_lineups(team)
+        return page_response(member)
 
     @action(detail=True, methods=["post"], url_path="member")
     def change_member(self, request, pk=None):
@@ -309,9 +338,7 @@ class TeamViewSet(CreateThrottleMixin, viewsets.ModelViewSet):
         other = get_object_or_404(member.team.members, pk=data["member"])
         links_changed = services.change_member(member, other, data["role"])
         # After a removal the old invite and calendar links are off. The page has the new ones.
-        return Response(
-            {**services.team_page(member), "links_changed": links_changed}, headers={"Cache-Control": "private, no-store"}
-        )
+        return page_response(member, links_changed=links_changed)
 
 
 class CoachOnlyViewSet(
@@ -327,17 +354,28 @@ class CoachOnlyViewSet(
 
 
 class PlayerViewSet(CoachOnlyViewSet):
-    """Lineups set by hand are checked again whenever the roster changes."""
+    """Lineups set by hand are checked again whenever the roster changes. Each change takes the team lock
+    before it writes anything (services.lock_team), like a family's answer does."""
 
     model = Player
     serializer_class = PlayerSerializer
 
+    # Atomic from the start, because PlayerSerializer.validate takes the team lock before it counts the
+    # players or compares names, and the lock has to last until the row is saved.
     @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         services.fit_lineups(serializer.save().team)
 
     @transaction.atomic
     def perform_destroy(self, player):
+        services.lock_team(player.team)  # its answers and lineups go with it
         player.delete()
         services.fit_lineups(player.team)
 
@@ -359,23 +397,35 @@ class EventViewSet(CoachOnlyViewSet):
     model = Event
     serializer_class = EventSerializer
 
+    @transaction.atomic
+    def perform_destroy(self, event):
+        services.lock_team(event.team)  # its answers and lineups go with it
+        event.delete()
+
     def game(self):
         return get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"], kind=Event.GAME)
 
+    def locked_game(self):
+        """The game, read again once its team is locked: one deleted a moment ago is then a 404, not an error."""
+        services.lock_team(self.game().team)
+        return self.game()
+
     def page(self, event):
-        member = event.team.members.select_related("team", "user").get(user=self.request.user)
-        return Response(services.team_page(member))
+        return page_response(member_of(event.team, self.request.user))
 
     @action(detail=True, methods=["post"])
     def quarter(self, request, pk=None):
         """Save one quarter's lineup, by hand or as played."""
-        event, data = self.game(), checked(QuarterInput, request)
-        services.save_quarter(event, data["number"], data["playing"], data["done"])
+        data = checked(QuarterInput, request)
+        with transaction.atomic():
+            event = self.locked_game()
+            services.save_quarter(event, data["number"], data["playing"], data["done"])
         return self.page(event)
 
     @action(detail=True, methods=["post"])
     def replan(self, request, pk=None):
         """Forget every saved quarter of this game and plan it again."""
-        event = self.game()
-        event.saved_quarters.all().delete()
+        with transaction.atomic():
+            event = self.locked_game()
+            event.saved_quarters.all().delete()
         return self.page(event)

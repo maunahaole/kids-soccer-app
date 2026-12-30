@@ -9,19 +9,53 @@ from .models import FREE_PLAY, MATCH, PERIODS, QUARTERS, Attendance, Event, Memb
 class OwnTeamMixin:
     """A coach can only add things to their own team, and things don't move between teams."""
 
+    def imported(self, team):
+        """An import gives its team in the context once it has checked, for all its rows at once, that the team
+        is the coach's own and has room for them. Each row then skips those checks instead of asking again."""
+        return team is not None and team == self.context.get("team")
+
     def validate_team(self, team):
         user = self.context["request"].user
-        if not team.members.filter(user=user, role=Membership.COACH).exists():
+        if not self.imported(team) and not team.members.filter(user=user, role=Membership.COACH).exists():
             raise serializers.ValidationError("That isn't your team.")
         if self.instance and self.instance.team_id != team.id:
             raise serializers.ValidationError("This can't move to another team.")
         return team
 
 
-def check_room(rows, most, message):
-    """Refuse a new row once a team or person holds as many as the settings allow."""
-    if rows.count() >= most:
-        raise serializers.ValidationError(message)
+class TeamField(serializers.PrimaryKeyRelatedField):
+    """A row's team. An import gives the team in the context, so each row doesn't look it up again."""
+
+    def to_internal_value(self, data):
+        team = self.context.get("team")
+        if team is not None and str(data) == str(team.pk):
+            return team
+        return super().to_internal_value(data)
+
+
+def row_problem(name, problem):
+    """How an import says which row is wrong: by the player's name or the day."""
+    return f"{name or 'One row'}: {problem}"
+
+
+def check_room(rows, most, message, names=None):
+    """Refuse a new row once a team or person holds as many as the settings allow.
+    An import checks all its rows at once: names are theirs, and the first one that doesn't fit is named."""
+    held = rows.count()
+    if held + (1 if names is None else len(names)) > most:
+        raise serializers.ValidationError(message if names is None else row_problem(names[max(most - held, 0)], message))
+
+
+def room_for_players(team, names=None):
+    """The limit on players, for a single create and an import."""
+    most = settings.MAX_PLAYERS_PER_TEAM
+    check_room(team.players, most, f"A team can have {most} players. Remove one first.", names)
+
+
+def room_for_events(team, names=None):
+    """The limit on games and practices, for a single create, an import and a season."""
+    most = settings.MAX_EVENTS_PER_TEAM
+    check_room(team.events, most, f"A team can have {most} games and practices. Delete old ones first.", names)
 
 
 class TeamSerializer(serializers.ModelSerializer):
@@ -46,6 +80,8 @@ class TeamSerializer(serializers.ModelSerializer):
 
 
 class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
+    team = TeamField(queryset=Team.objects.all())
+
     class Meta:
         model = Player
         fields = ["id", "team", "first_name"]
@@ -54,9 +90,14 @@ class PlayerSerializer(OwnTeamMixin, serializers.ModelSerializer):
     def validate(self, data):
         team = data.get("team") or self.instance.team
         name = data.get("first_name")
-        if not self.instance:
-            most = settings.MAX_PLAYERS_PER_TEAM
-            check_room(team.players, most, f"A team can have {most} players. Remove one first.")
+        if not self.imported(team):
+            # Lock before counting or comparing names, so two coaches adding a Zoe, or the last free place,
+            # at the same moment can't both get through. An import already holds it.
+            from .services import lock_team  # services imports this module
+
+            lock_team(team)
+        if not self.instance and not self.imported(team):
+            room_for_players(team)
         # Lineups show first names only, so two players with one name couldn't be told apart.
         same = team.players.filter(first_name__iexact=name).exclude(pk=getattr(self.instance, "pk", None))
         if name and same.exists():
@@ -70,10 +111,11 @@ def drill_keys(team):
     return {FREE_PLAY, MATCH, *Drill.objects.values_list("key", flat=True), *(d.key for d in team.drills.all())}
 
 
-def check_drills(drills, team):
+def check_drills(drills, team, keys=None):
+    """keys is what drill_keys(team) gives, when an import has read the menu once for all its rows."""
     if not isinstance(drills, list) or len(drills) != PERIODS or not all(isinstance(d, str) for d in drills):
         raise serializers.ValidationError({"drills": f"Send one drill for each of the {PERIODS} periods."})
-    if not {"", *drill_keys(team)}.issuperset(drills):
+    if not {"", *(drill_keys(team) if keys is None else keys)}.issuperset(drills):
         raise serializers.ValidationError({"drills": "That drill isn't in the menu."})
 
 
@@ -140,6 +182,8 @@ class TeamPlanSerializer(OwnTeamMixin, serializers.ModelSerializer):
 
 
 class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
+    team = TeamField(queryset=Team.objects.all())
+
     class Meta:
         model = Event
         fields = [
@@ -167,13 +211,12 @@ class EventSerializer(OwnTeamMixin, serializers.ModelSerializer):
 
     def validate(self, data):
         team = data.get("team") or self.instance.team
-        if not self.instance:
-            most = settings.MAX_EVENTS_PER_TEAM
-            check_room(team.events, most, f"A team can have {most} games and practices. Delete old ones first.")
+        if not self.instance and not self.imported(team):
+            room_for_events(team)
         if data.get("drills", []) != []:
-            check_drills(data["drills"], team)
+            check_drills(data["drills"], team, self.context.get("drill_keys"))
         team_plan = data.get("team_plan")
-        if team_plan and team_plan.team != team:
+        if team_plan and team_plan.team_id != team.id:
             raise serializers.ValidationError({"team_plan": "That isn't your team's plan."})
         start = data.get("start") or self.instance.start
         end = data.get("end") or self.instance.end

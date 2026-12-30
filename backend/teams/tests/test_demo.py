@@ -7,7 +7,9 @@ from unittest.mock import patch
 from allauth.account.adapter import get_adapter
 from allauth.account.models import EmailAddress
 from allauth.core.context import request_context
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache, caches
 from django.core.management import call_command
@@ -16,7 +18,7 @@ from django.test import RequestFactory, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
-from teams import demo, services
+from teams import accounts, demo, services
 from teams.demo import visitor
 from teams.models import Attendance, Demo, Event, Membership, Player, SavedQuarter, Team, TeamDrill
 
@@ -132,7 +134,7 @@ class DemoTests(APITestCase):
         added = self.client.post("/_allauth/browser/v1/account/email", {"email": "anyone@example.com"}, format="json")
         self.assertEqual(added.status_code, 403)
         self.assertEqual(mail.outbox, [])
-        with patch.object(demo, "is_demo", return_value=False):  # an ordinary account would have been sent a code
+        with patch.object(accounts, "is_demo", return_value=False):  # an ordinary account would have been sent a code
             self.client.post("/_allauth/browser/v1/account/email", {"email": "other@example.com"}, format="json")
         self.assertEqual([m.to for m in mail.outbox], [["other@example.com"]])
         mail.outbox.clear()
@@ -181,6 +183,15 @@ class DemoTests(APITestCase):
         self.assertEqual(list(Team.objects.values_list("pk", flat=True)), [theirs])
         self.assertEqual(Demo.objects.count(), 2)
         self.assertEqual(other.get(f"/api/teams/{theirs}/page/").status_code, 200)
+
+    def test_a_demo_session_runs_out_with_its_account_and_run_out_sessions_are_cleared(self):
+        self.start()
+        self.assertEqual(self.client.session.get_expiry_age(), settings.DEMO_HOURS * 60 * 60)
+        session = Session.objects.get(session_key=self.client.session.session_key)
+        self.assertLessEqual(session.expire_date, timezone.now() + timedelta(hours=settings.DEMO_HOURS))
+        Session.objects.update(expire_date=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(demo.purge(), 0)  # no account is old enough yet, and the run-out session goes anyway
+        self.assertFalse(Session.objects.exists())
 
     def test_opening_the_app_clears_old_demos_at_most_once_an_hour(self):
         self.start()

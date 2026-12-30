@@ -4,7 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import date, time, timedelta
+from io import StringIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from allauth.account.models import EmailAddress
@@ -14,12 +17,14 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache, caches
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APITestCase
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 
+from library.management.commands import load_library
 from library.models import Drill, PracticePlan, Shape, Skill
 from teams import drafts, services
 from teams.accounts import SocialAccountAdapter
@@ -84,6 +89,21 @@ class ProductionSettingsTests(SimpleTestCase):
             apps.get_app_config("teams").ready()
         with self.settings(DEBUG=False, CLIENT_IP_HEADER=""), self.assertLogs("teams.apps", "WARNING"):
             apps.get_app_config("teams").ready()
+
+    def test_a_database_address_that_is_not_pooled_is_a_warning_on_vercel(self):
+        self.assertEqual(settings.DATABASES["default"]["CONN_MAX_AGE"], 60)
+        online = {"DEBUG": False, "ON_VERCEL": True, "CLIENT_IP_HEADER": "X-Real-IP"}
+        direct, pooled = "ep-sample-123.us-east-1.aws.neon.tech", "ep-sample-123-pooler.us-east-1.aws.neon.tech"
+        with self.settings(**online), patch.dict(settings.DATABASES["default"], HOST=direct):
+            with self.assertLogs("teams.apps", "WARNING") as logs:
+                apps.get_app_config("teams").ready()
+            self.assertIn("-pooler", logs.output[0])
+            self.assertNotIn(direct, logs.output[0])  # never the address
+        with self.settings(**online), patch.dict(settings.DATABASES["default"], HOST=pooled), self.assertNoLogs("teams.apps"):
+            apps.get_app_config("teams").ready()
+        with self.settings(**{**online, "ON_VERCEL": False}), patch.dict(settings.DATABASES["default"], HOST=direct):
+            with self.assertNoLogs("teams.apps"):
+                apps.get_app_config("teams").ready()
 
     def test_built_files_are_kept_and_the_manifest_has_its_type(self):
         self.assertTrue(settings.WHITENOISE_IMMUTABLE_FILE_TEST("/app/dist/assets/index-abc.js", "/assets/index-abc.js"))
@@ -462,3 +482,22 @@ class LibraryTests(TeamTestCase):
         self.assertEqual((practice.drills, practice.plan, ours.drills, self.parent.favorites), (kept, None, kept, ["gate"]))
         self.assertEqual(self.team.plans.count(), 1)
         self.assertEqual(self.as_(self.parent).get(f"/api/teams/{self.team.id}/page/").status_code, 200)
+
+    def test_a_weekly_plan_must_fill_every_period(self):
+        out = StringIO()
+        call_command("load_library", stdout=out, verbosity=0)
+        self.assertEqual(out.getvalue(), "")  # quiet when asked
+        call_command("load_library", stdout=out)
+        self.assertIn("Coaching library loaded.", out.getvalue())
+        before = PracticePlan.objects.get(week=1).activities.count()
+        content = json.loads(load_library.CONTENT.read_text(encoding="utf-8"))
+        week = next(p for p in content["plans"] if p["week"] == 1)
+        week["activities"].pop()  # free play, 3 activities and the match twice would leave a period empty
+        with tempfile.TemporaryDirectory() as folder:
+            short = Path(folder) / "library.json"
+            short.write_text(json.dumps(content), encoding="utf-8")
+            with patch.object(load_library, "CONTENT", short), self.assertRaisesMessage(
+                CommandError, "Week 1 has 3 activities. Every weekly plan needs 4."
+            ):
+                call_command("load_library", verbosity=0)
+        self.assertEqual(PracticePlan.objects.get(week=1).activities.count(), before)  # nothing changed

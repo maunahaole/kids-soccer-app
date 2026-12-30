@@ -13,8 +13,9 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from library.models import PracticePlan
 
 from . import rotation
-from .models import Attendance, Demo, Event, Membership, SavedQuarter, TeamPlan, new_code
-from .rotation import GameState, Saved, plan_season, totals
+from .models import Attendance, Event, Membership, SavedQuarter, Team, TeamPlan, is_demo, new_code
+from .rotation import GameState, Saved, lineup_size, plan_season, totals
+from .serializers import room_for_events
 
 # A plan worked out by an older rotation.py must not be served after the file changes.
 PLANNER = hashlib.sha256(Path(rotation.__file__).read_bytes()).hexdigest()
@@ -36,7 +37,7 @@ def build_rotation(team, players, events):
     games = [e for e in events if e.kind == Event.GAME]
     states = [
         GameState(
-            out={a.player_id for a in g.attendance.all() if a.status == Attendance.NOT_COMING},
+            out=out_of(g),
             saved={
                 q.number - 1: Saved([p.id for p in q.playing.all()], [p.id for p in q.present.all()], q.done)
                 for q in g.saved_quarters.all()
@@ -79,8 +80,26 @@ def plan_rotation(ids, games, states, on_field):
     }
 
 
-def demo_account(user):
-    return Demo.objects.filter(user=user).exists()
+def lock_team(team):
+    """Hold the team's row until the transaction ends, and return it as it is now.
+
+    Everything that changes the players, who is coming, how many play or a game's saved quarters takes it
+    first, before it reads or writes anything else. Two families answering at once then take turns instead of
+    each fitting lineups to half the answers, and a player deleted while a family answers can't deadlock with it.
+    no_key leaves new rows that point at the team, like a member joining or an event added, free to go ahead.
+    """
+    return Team.objects.select_for_update(no_key=True).get(pk=team.pk)
+
+
+def out_of(event):
+    """Who isn't coming to a game. Uses the attendance prefetched with the event when there is one."""
+    return {a.player_id for a in event.attendance.all() if a.status == Attendance.NOT_COMING}
+
+
+def lineup_fits(playing, present, on_field):
+    """Whether a lineup set by hand works: everyone in it is at the game, and it is the right size.
+    save_quarter saves only one that fits, and fit_lineups keeps one only while it still does."""
+    return set(playing) <= set(present) and len(playing) == lineup_size(on_field, present)
 
 
 def person(member):
@@ -210,12 +229,13 @@ def forget_library_drills(keys):
 def set_attendance(member, event, player, status):
     """status "" clears the answer. Families answer for their own children, once a coach has agreed whose
     they are, until the day or game has begun."""
+    team = lock_team(event.team)
     if not member.is_coach:
         if not member.children.filter(pk=player.pk).exists():
             raise PermissionDenied("You can only answer for your own children.")
         if not member.confirmed:
             raise PermissionDenied("Your coach hasn't confirmed which players are yours yet. Then you can answer.")
-        if event.date < today(event.team):
+        if event.date < today(team):
             raise ValidationError("That day is over.")
         if event.saved_quarters.filter(done=True).exists():
             raise ValidationError("That game has started. Please tell the coach.")
@@ -226,7 +246,7 @@ def set_attendance(member, event, player, status):
         old.delete()
     was_out = bool(old and old.status == Attendance.NOT_COMING)
     if was_out != (status == Attendance.NOT_COMING):
-        fit_lineups(event.team, event)
+        fit_lineups(team, event)
 
 
 @transaction.atomic
@@ -237,15 +257,15 @@ def fit_lineups(team, event=None):
     right size. One that no longer works is forgotten, and the planner fills that quarter again.
     Quarters already played are what happened, and stay as they are.
     """
+    team = lock_team(team)  # callers take it first, before they read anything; this is in case one forgets
     players = {p.id for p in team.players.all()}
     quarters = SavedQuarter.objects.filter(event__team=team, done=False)
     if event:
         quarters = quarters.filter(event=event)
     for quarter in quarters.prefetch_related("playing", "event__attendance"):
-        out = {a.player_id for a in quarter.event.attendance.all() if a.status == Attendance.NOT_COMING}
-        present = players - out
+        present = players - out_of(quarter.event)
         playing = {p.id for p in quarter.playing.all()}
-        if playing <= present and len(playing) == min(team.players_on_field, len(present)):
+        if lineup_fits(playing, present, team.players_on_field):
             quarter.present.set(present)
         else:
             quarter.delete()
@@ -253,14 +273,13 @@ def fit_lineups(team, event=None):
 
 @transaction.atomic
 def save_quarter(event, number, playing, done):
-    team = event.team
-    out = set(event.attendance.filter(status=Attendance.NOT_COMING).values_list("player_id", flat=True))
-    present = [p for p in team.players.all() if p.id not in out]
-    if len(set(playing)) != len(playing) or not set(playing) <= {p.id for p in present}:
+    team = lock_team(event.team)
+    out = out_of(event)
+    present = [p.id for p in team.players.all() if p.id not in out]
+    if len(set(playing)) != len(playing) or not set(playing) <= set(present):
         raise ValidationError("Pick players from this team who are at the game.")
-    needed = min(team.players_on_field, len(present))
-    if len(playing) != needed:
-        raise ValidationError(f"Pick exactly {needed} players.")
+    if not lineup_fits(playing, present, team.players_on_field):
+        raise ValidationError(f"Pick exactly {lineup_size(team.players_on_field, present)} players.")
     quarter, _ = event.saved_quarters.update_or_create(number=number, defaults={"done": done})
     quarter.playing.set(playing)
     quarter.present.set(present)
@@ -280,7 +299,9 @@ def set_snack(member, event, bringing):
 
 def coaches(team):
     """The team's coaches as they are right now. Inside a transaction the rows are held until it ends,
-    so two coaches who leave or demote each other at the same moment can't both get through."""
+    so two coaches who leave or demote each other at the same moment can't both get through.
+    The team row is locked first, like everywhere else, so this can't deadlock with deleting the team."""
+    lock_team(team)
     return {m.pk for m in Membership.objects.select_for_update().filter(team=team, role=Membership.COACH)}
 
 
@@ -305,17 +326,20 @@ def change_member(member, other, role):
         raise PermissionDenied("Ask another coach to change your own role.")
     if role != "remove":
         # Demo accounts are deleted after a day, and a real team must not be left to one.
-        if role == Membership.COACH and not member.team.demo and demo_account(other.user):
+        if role == Membership.COACH and not member.team.demo and is_demo(other.user):
             raise ValidationError("That is a demo account, which is deleted after a day. It can't coach a real team.")
         other.role = role
         other.save(update_fields=["role"])
         return False
     other.delete()
-    # They still have the invite link and the calendar link, so both stop working.
-    team = member.team
+    rotate_links(member.team)  # they still have the invite link and the calendar link, so both stop working
+    return True
+
+
+def rotate_links(team):
+    """Turn off the team's invite and calendar links and make new ones. Whoever had the old ones loses both."""
     team.invite_code, team.calendar_code = new_code(), new_code()
     team.save(update_fields=["invite_code", "calendar_code"])
-    return True
 
 
 @transaction.atomic
@@ -346,7 +370,6 @@ def set_children(member, other, players):
 def schedule_season(team, first):
     """One practice a week from the first one's date. A practice already on that day gets the plan instead."""
     used = team.events.filter(plan__isnull=False).values("plan")
-    most = settings.MAX_EVENTS_PER_TEAM
     for week, plan in enumerate(PracticePlan.objects.exclude(pk__in=used)):
         date = first["date"] + timedelta(weeks=week)
         practice = team.events.filter(kind=Event.PRACTICE, date=date, plan=None).first()
@@ -354,7 +377,6 @@ def schedule_season(team, first):
             if not practice.team_plan and not practice.drills:  # otherwise the coach already picked
                 practice.plan = plan
                 practice.save(update_fields=["plan"])
-        elif team.events.count() >= most:
-            raise ValidationError(f"A team can have {most} games and practices. Delete old ones first.")
         else:
+            room_for_events(team)  # it makes its rows itself, so it checks the same limit the serializer does
             Event.objects.create(**{**first, "date": date, "plan": plan})

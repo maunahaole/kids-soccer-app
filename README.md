@@ -42,6 +42,7 @@ The automated tests and the steps under "Run it on your computer" pass. These th
 - Ollama talking to the live address (it was built and used at `localhost`)
 - Claude or OpenAI with a real key
 - **Try the demo** and the other changes on the `pre-launch-fixes` branch, on the live site or in a browser at all: they were checked with tests, lint, a build and `curl` only
+- the changes on the `cleanup-dry-scale` branch, in a browser, on a phone or on the live site: tabs that load when opened, the app opening offline after a deploy, the service worker clearing out old files, families answering at the same moment taking turns, and the pooled database address. They were checked with tests, lint and a build only. A test has seven families answer at the same moment on a local database; nobody has tried it with real people. No test covers the service worker
 - hosting on Render, or building the Docker image
 
 [CLAUDE.md](CLAUDE.md) keeps this list current under "Still open".
@@ -86,15 +87,15 @@ Codes that would be emailed are printed in the Django terminal.
 
 ```sh
 cd backend && source .venv/bin/activate
-python manage.py test                           # 101 tests
+python manage.py test
 python manage.py makemigrations --check --dry-run
 
 cd frontend
-npm run lint && npm test && npm run build       # 72 tests
+npm run lint && npm test && npm run build
 ```
 
-- **Backend tests** cover the API as a coach, as a family member and as someone from another team, the playing time planner over every roster size from 4 to 20, the calendar feed's times in different time zones, the sign-up, demo and rate limits, and the inputs that used to cause errors.
-- **Front end tests** cover dates, the session and where sign-in sends you next, the saved copies used without a connection, the file import's checks and limits, and the drill pictures. They run in Node with jsdom.
+- **Backend tests** cover the API as a coach, as a family member and as someone from another team, the playing time planner over every roster size from 4 to 20, the calendar feed's times in different time zones, the sign-up, demo and rate limits, families answering at the same moment, how many database questions an import asks, and the inputs that used to cause errors.
+- **Front end tests** cover dates and which day a page shows, the session and where sign-in sends you next, screens sharing one read, the saved copies used without a connection, the file import's checks and limits, and the drill pictures. They run in Node with jsdom.
 - There are **no browser tests**. Screens are checked by hand.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) runs all of the above on every push and pull request, with the backend on PostgreSQL 17, plus Django's `check --deploy` with production settings. Nothing in this repository makes Vercel wait for CI: a push to `main` is published either way, so work on a branch and wait for the green check before merging.
 
@@ -102,12 +103,12 @@ npm run lint && npm test && npm run build       # 72 tests
 
 This uses [Vercel](https://vercel.com) for the app and [Neon](https://neon.com) for the database. In December 2026 both had free plans. Vercel's is for personal, non-commercial use.
 
-1. **Database.** Make a project at Neon in the region **AWS US East 1 (N. Virginia)**, which is close to where Vercel runs the app. Copy its connection string. It starts with `postgresql://`.
+1. **Database.** Make a project at Neon in the region **AWS US East 1 (N. Virginia)**, which is close to where Vercel runs the app. Open **Connect**, turn on **Connection pooling**, and copy the connection string. It starts with `postgresql://`, and its host has `-pooler` in it. Use that one. When many families open the app at once, Vercel runs many copies of it, and each keeps its own database connection for up to a minute. The pooled address shares a few real connections between them, so they don't run into Neon's limit. The app also turns off a database feature the pooled address doesn't support. On Vercel, if the host has no `-pooler` in it, the app logs a warning each time it starts. The warning never shows the address, which holds the password.
 2. **App.** In Vercel, choose **Add New > Project** and import your copy of this repository. Leave the build settings and root directory as they are, because [vercel.json](vercel.json) has them. Before you deploy, add these environment variables, for **Production** only:
 
    | Name | Value |
    | --- | --- |
-   | `DATABASE_URL` | required: the connection string from Neon |
+   | `DATABASE_URL` | required: the pooled connection string from Neon, with `-pooler` in its host |
    | `SECRET_KEY` | required: 50 or more random characters, for example from a password manager |
    | `TIME_ZONE` | recommended: your time zone by its tz database name, such as `America/Chicago`. Without it, a team made without a zone of its own gets UTC |
 
@@ -154,7 +155,7 @@ Online (`DEBUG=0`), the sign-up form is **closed until you choose one of these**
 
 Set `DEMO=1` to show **Try the demo** on the sign-in page. It works when sign-up is closed too.
 
-- Each visit makes two accounts, the visitor and a made-up parent, and one sample team. After `DEMO_HOURS` (24) a demo session is signed out the next time it asks for anything. The accounts and team are deleted then, or when the next person opens the app or starts a demo, whichever comes first; the app looks at most once an hour. Nothing runs on a timer, so on a site nobody visits they stay stored, unused, until someone does. To clear them on a schedule as well, run `python manage.py purge_demo`.
+- Each visit makes two accounts, the visitor and a made-up parent, and one sample team. After `DEMO_HOURS` (24) the demo session runs out, and the visitor is signed out. The accounts and team are deleted the next time someone starts a demo, or opens the app (the app looks at most once an hour). That also clears every session that has run out, anyone's. Nothing runs on a timer, so on a site nobody visits they stay stored, unused, until someone does. To clear them on a schedule as well, run `python manage.py purge_demo`.
 - Only a team a demo account made is ever deleted this way. A demo account can join a real team with its invite link, but can't be made its coach.
 - One address can start 10 demos an hour, and the site holds at most `MAX_DEMO_ACCOUNTS` (400) demo accounts at a time.
 - A demo account can't use Claude or OpenAI, and the app never sends email for one.
@@ -165,7 +166,7 @@ All of these are environment variables for the backend, set in Vercel or in `bac
 
 | Name | Needed? | What it does |
 | --- | --- | --- |
-| `DATABASE_URL` | **required** everywhere, on your computer too | The PostgreSQL address (15 or newer). Without it the app refuses to start. Locally it is the `team_app` database from "Run it on your computer"; online it is the address your host gives you, because a host's own disk is wiped. |
+| `DATABASE_URL` | **required** everywhere, on your computer too | The PostgreSQL address (15 or newer). Without it the app refuses to start. Locally it is the `team_app` database from "Run it on your computer"; online it is the address your host gives you, because a host's own disk is wiped. On Neon, use the pooled address, with `-pooler` in its host (see step 1 above); on Vercel the app logs a warning at start if it isn't. |
 | `SECRET_KEY` | **required** whenever `DEBUG=0` | Signs sessions |
 | `DEBUG` | local only | `1` on your own computer. Leave it unset online |
 | `ALLOWED_HOSTS` | only for your own domain | Vercel's and Render's own addresses are added by themselves |
@@ -217,7 +218,7 @@ It hasn't been tried with a real Google account.
 
 ### Email codes (free)
 
-The app sends two kinds of email: a code to check a new address, and a link to reset a forgotten password. It sends them through [Brevo](https://www.brevo.com)'s web API, because free hosts often block the ports ordinary mail uses. Brevo's free plan was enough in December 2026. It needs two settings, and both must be there:
+The app sends two kinds of email: a code to check a new address, and a code to reset a forgotten password. It sends them through [Brevo](https://www.brevo.com)'s web API, because free hosts often block the ports ordinary mail uses. Brevo's free plan was enough in December 2026. It needs two settings, and both must be there:
 
 | Name | Value |
 | --- | --- |
@@ -290,7 +291,7 @@ This is a personal project, not a company's product, and nobody has reviewed it 
 | `frontend/src/pages` | One file per screen |
 | `frontend/src/drills` | The moving pictures. `pictures.json` holds the hand-drawn pieces and where everyone runs, and `make.js` draws a coach's own drills |
 | `frontend/src/import` | Talks to Ollama, and reads a coach's files with it |
-| `frontend/public/sw.js` | Lets the app open without a signal |
+| `frontend/public/sw.js` | Lets the app open without a signal, and throws away old built files after a deploy |
 | `.github/workflows/ci.yml` | The checks that run on every push |
 
 Accounts are handled by [django-allauth](https://docs.allauth.org).

@@ -154,6 +154,12 @@ def _plan_game(here, free, spots, count, saved, starts, finishes, last_starters,
     return pick
 
 
+def lineup_size(on_field, here):
+    """How many play in a quarter: the number on the field, or everyone at the game when fewer came.
+    The planner and the checks on a lineup set by hand use this one rule, so they never disagree."""
+    return min(on_field, len(here))
+
+
 def plan_season(players, games, on_field=4):
     """players: ids in roster order. games: a GameState per game, in date order. Returns 4 Quarters per game."""
     balance = dict.fromkeys(players, 0)
@@ -170,7 +176,7 @@ def plan_season(players, games, on_field=4):
             for i, q in game.saved.items()
         }
         free = [i for i in QUARTERS if i not in saved]
-        spots = min(on_field, len(here))
+        spots = lineup_size(on_field, here)
         count = _share_quarters(here, free, spots, balance, saved)
         pick = _plan_game(here, free, spots, count, saved, starts, finishes, last_starters, together, benched)
 

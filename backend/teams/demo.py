@@ -6,6 +6,7 @@ next visitor. Both are deleted a day later. seed_demo makes the same team for lo
 
 import secrets
 from datetime import time, timedelta
+from importlib import import_module
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -26,10 +27,6 @@ GAME_TIMES = [(12, 13), (12, 13), (10, 11), (12, 13), (10, 11), (9, 10), (13, 14
 # Set in a visitor's session, so only demo sessions pay for the look at how old the account is.
 SESSION = "demo"
 AN_HOUR = 60 * 60
-
-
-def is_demo(user):
-    return bool(user and user.pk) and Demo.objects.filter(user_id=user.pk).exists()
 
 
 def old(hours=None):
@@ -126,9 +123,15 @@ def purge(hours=None):
         kept = Membership.objects.filter(role=Membership.COACH).exclude(user__in=gone).values("team")
         teams = Team.objects.filter(demo=True, members__user__in=gone, members__role=Membership.COACH).exclude(pk__in=kept)
         ids = list(teams.values_list("pk", flat=True))
+        # The lock services.lock_team takes, in one order, so this and a family answering in one of these teams
+        # right now take turns instead of deadlocking.
+        list(Team.objects.filter(pk__in=ids).order_by("pk").select_for_update(no_key=True).values_list("pk"))
         Team.objects.filter(pk__in=ids).delete()
         services.forget_rotation(ids)
         users.delete()
+    # A demo session runs out when its account does (DemoView sets that), and nothing runs on a timer, so run-out
+    # sessions are cleared here, everyone's: one indexed delete, each time a demo starts and at most hourly otherwise.
+    import_module(settings.SESSION_ENGINE).SessionStore.clear_expired()
     return count
 
 

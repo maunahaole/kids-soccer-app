@@ -6,6 +6,7 @@ from django.contrib.auth import logout
 from django.http import JsonResponse
 
 from . import demo
+from .models import is_demo
 
 
 def client_ip(request):
@@ -33,7 +34,7 @@ def guard(get_response):
             if path.endswith("/auth/signup") and changing and not settings.SIGNUP_OPEN:
                 return refused("New accounts are closed on this site.")
             # Everything under account/ changes how an account signs in: its password, its addresses, its Google link.
-            if "/account/" in path + "/" and demo.is_demo(request.user):
+            if "/account/" in path + "/" and is_demo(request.user):
                 return refused("A demo account can't be changed. Make your own account to keep a team.")
             # Without working email a new address can't be checked, so anyone could take someone else's.
             if "/account/email" in path and changing and not settings.EMAIL_WORKS:
@@ -52,7 +53,7 @@ class AccountAdapter(DefaultAccountAdapter):
         """A demo account belongs to nobody, so nothing is ever mailed for one: not to its own made-up address,
         and not to an address its visitor types in, which would let anyone send mail from this site."""
         people = [context.get("user"), getattr(allauth.request, "user", None)]
-        if email.endswith("@" + demo.DOMAIN) or any(demo.is_demo(p) for p in people):
+        if email.endswith("@" + demo.DOMAIN) or any(is_demo(p) for p in people):
             return
         super().send_mail(template_prefix, email, context)
 
