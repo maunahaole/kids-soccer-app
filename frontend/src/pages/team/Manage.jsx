@@ -16,7 +16,8 @@ export default function Manage(props) {
       <Invite {...props} />
       <Import {...props} />
       <Roster {...props} />
-      <Schedule {...props} />
+      <Schedule {...props} kind="game" />
+      <Schedule {...props} kind="practice" />
       <Members {...props} />
       <Settings {...props} />
     </main>
@@ -112,15 +113,19 @@ function Roster({ page, reload }) {
   );
 }
 
-function Schedule({ page, reload }) {
+/** One kind of event: the games, or the practices. */
+function Schedule({ page, reload, kind }) {
+  const game = kind === 'game';
+  const events = page.events.filter((e) => e.kind === kind);
   const { data: library } = useSaved('/api/library/');
   const [editing, setEditing] = useState(null); // an event, {kind} for a new one, or null
-  const unused = library?.plans.filter((p) => !page.events.some((e) => e.plan === p.id)) ?? [];
+  const unused = game ? [] : library?.plans.filter((p) => !page.events.some((e) => e.plan === p.id)) ?? [];
   return (
     <section>
-      <h2>Schedule</h2>
+      <h2>{game ? 'Games' : 'Practices'}</h2>
+      {events.length === 0 && <p className="dim">{game ? 'No games yet.' : 'No practices yet.'}</p>}
       <ul className="rows">
-        {page.events.map((e) =>
+        {events.map((e) =>
           editing?.id === e.id ? (
             <li key={e.id} className="open">
               <EventForm page={page} event={e} onDone={() => setEditing(null)} reload={reload} />
@@ -128,7 +133,7 @@ function Schedule({ page, reload }) {
           ) : (
             <li key={e.id}>
               <span>
-                <b>{shortDay(e.date)}</b> {e.kind === 'game' ? 'Game' : 'Practice'}, {hours(e)}
+                <b>{shortDay(e.date)}</b> {hours(e)}
               </span>
               <button className="plain" onClick={() => setEditing(e)}>
                 Edit
@@ -141,11 +146,8 @@ function Schedule({ page, reload }) {
         <EventForm key={editing.season ? 'season' : editing.kind} page={page} event={editing} onDone={() => setEditing(null)} reload={reload} />
       ) : (
         <div className="buttons">
-          <button className="btn" onClick={() => setEditing({ kind: 'game', arrive_minutes: 15 })}>
-            Add a game
-          </button>
-          <button className="btn outline" onClick={() => setEditing({ kind: 'practice', arrive_minutes: 0 })}>
-            Add a practice
+          <button className="btn" onClick={() => setEditing({ kind, arrive_minutes: game ? 15 : 0 })}>
+            {game ? 'Add a game' : 'Add a practice'}
           </button>
           {unused.length > 1 && (
             <button className="btn outline" onClick={() => setEditing({ kind: 'practice', arrive_minutes: 0, season: true })}>
