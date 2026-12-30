@@ -141,6 +141,14 @@ function SnackSchedule({ page, now, games, onChange }) {
   );
 }
 
+// The grown-up's name with whose family they are, "Alex (Aria’s family)", so a parent is never taken for a player.
+const bringer = (game) => {
+  const kids = game.snack_for ?? [];
+  if (!kids.length) return game.snack;
+  const who = kids.length === 1 ? kids[0] : `${kids.slice(0, -1).join(', ')} and ${kids.at(-1)}`;
+  return `${game.snack} (${who}’s family)`;
+};
+
 // With a schedule on the page the buttons live there only, so one game can't be answered from two places at once.
 function Snack({ page, now, game, onChange, inList, readOnly }) {
   const { busy, error, run } = useAction();
@@ -154,7 +162,7 @@ function Snack({ page, now, game, onChange, inList, readOnly }) {
     <div className="snack">
       <span>
         {!inList && <b>Snack: </b>}
-        {game.snack_is_mine ? (inList ? 'You' : 'you’re bringing it') : game.snack || (inList ? nobody : past ? 'nobody' : 'open')}
+        {game.snack_is_mine ? (inList ? 'You' : 'you’re bringing it') : game.snack ? bringer(game) : inList ? nobody : past ? 'nobody' : 'open'}
       </span>
       {!readOnly && !game.snack && !past && (
         <button className="small" disabled={busy} onClick={() => set(true)} aria-label={`I’ll bring it, ${day}`}>

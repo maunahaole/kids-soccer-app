@@ -167,6 +167,14 @@ legend { padding: 0; }
 /* Attendance */
 .attendance { margin-top: 14px; }
 summary { min-height: 44px; padding: 8px 0; font-weight: 600; cursor: pointer; }
+/* A family's answer: a button-like line that says what to do, with a dot while an answer is missing. */
+.attendance summary.ask { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: 4px 0; padding: 8px 14px; border: 2px solid currentColor; border-radius: 8px; }
+.attendance summary.todo::after { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #c62828; }
+.attendance details[open] > summary.ask { margin-bottom: 6px; }
+.attendance details > p { margin: 0 0 8px; font-size: 15px; }
+.attendance .groups { margin: 2px 0 10px; padding-left: 22px; list-style: disc; }
+.attendance .groups > li { padding: 4px 0; }
+.attendance .groups .who { margin-top: 6px; }
 .attendance .who { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .who li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; max-width: 420px; padding: 0; }
 .who span { display: flex; gap: 6px; }

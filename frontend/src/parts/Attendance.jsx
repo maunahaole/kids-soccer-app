@@ -1,10 +1,22 @@
+import { useState } from 'react';
 import { post } from '../api';
 import Problem from './Problem';
 import { useAction } from './useAction';
 
-/** Coming / Not coming for one day. Families see their own children, and a coach sees everyone. */
+// In this order: who still has to answer comes first.
+const GROUPS = [
+  ['', 'No answer'],
+  ['coming', 'Coming'],
+  ['not_coming', 'Not coming'],
+];
+
+const WORD = { coming: 'coming', not_coming: 'not coming' };
+
+/** Coming / Not coming for one day, folded away under a count. Families see their own children, and a coach sees everyone. */
 export default function Attendance({ page, event, onChange }) {
   const { busy, error, run } = useAction();
+  const statusOf = (player) => event.attendance[player.id] || '';
+  const [open, setOpen] = useState(null); // null until someone opens or closes it
   const coach = page.me.role === 'coach';
   const players = coach ? page.players : page.players.filter((p) => page.me.children.includes(p.id));
   if (!players.length || (!coach && event.date < page.today)) return null;
@@ -16,38 +28,57 @@ export default function Attendance({ page, event, onChange }) {
     const now = event.attendance[player.id] === status ? '' : status; // press again to clear
     run(async () => onChange(await post(`/api/teams/${page.team.id}/attendance/`, { event: event.id, player: player.id, status: now })));
   };
-  const list = (
-    <ul className="who">
-      {players.map((p) => (
-        <li key={p.id}>
-          <b>{p.first_name}</b>
-          <span role="group" aria-label={`Is ${p.first_name} coming?`}>
-            {[
-              ['coming', 'Coming'],
-              ['not_coming', 'Not coming'],
-            ].map(([status, text]) => (
-              <button key={status} disabled={busy} aria-pressed={event.attendance[p.id] === status} onClick={() => answer(p, status)}>
-                {text}
-              </button>
-            ))}
-          </span>
-        </li>
-      ))}
-    </ul>
+  const row = (p) => (
+    <li key={p.id}>
+      <b>{p.first_name}</b>
+      <span role="group" aria-label={`Is ${p.first_name} coming?`}>
+        {[
+          ['coming', 'Coming'],
+          ['not_coming', 'Not coming'],
+        ].map(([status, text]) => (
+          <button key={status} disabled={busy} aria-pressed={event.attendance[p.id] === status} onClick={() => answer(p, status)}>
+            {text}
+          </button>
+        ))}
+      </span>
+    </li>
   );
-  const count = (status) => players.filter((p) => event.attendance[p.id] === status).length;
+  const groups = GROUPS.map(([status, label]) => [label, players.filter((p) => statusOf(p) === status)]);
+  const count = (status) => players.filter((p) => statusOf(p) === status).length;
+  const waiting = players.filter((p) => !statusOf(p));
+  const names = (list) => list.map((p) => p.first_name).join(' and ');
+  // A family with a child still to answer for sees the buttons straight away; otherwise it starts closed.
+  const shown = open ?? (!coach && waiting.length > 0);
   return (
     <div className="attendance">
-      {coach ? (
-        <details>
+      <details open={shown} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        {coach ? (
           <summary>
-            Attendance: {count('coming')} coming, {count('not_coming')} not coming, {players.length - count('coming') - count('not_coming')} no answer
+            Attendance: {count('coming')} coming, {count('not_coming')} not coming, {count('')} no answer
           </summary>
-          {list}
-        </details>
-      ) : (
-        list
-      )}
+        ) : (
+          // For a family this is where they answer, so it says so, and looks like something to tap.
+          <summary className={waiting.length ? 'ask todo' : 'ask'}>
+            {waiting.length ? `Is ${names(waiting)} coming? Answer here` : `${players.map((p) => `${p.first_name}: ${WORD[statusOf(p)]}`).join(', ')}. Change`}
+          </summary>
+        )}
+        {coach ? (
+          // Each player sits under their answer, with the buttons to change it, so a tap moves them to the right group.
+          <ul className="groups">
+            {groups.map(([label, who]) => (
+              <li key={label}>
+                <b>{label}</b> <span className="dim">({who.length})</span>
+                {who.length > 0 && <ul className="who">{who.map(row)}</ul>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <p className="dim">Tap Coming or Not coming. Your coach sees the answer straight away.</p>
+            <ul className="who">{players.map(row)}</ul>
+          </>
+        )}
+      </details>
       <Problem>{error}</Problem>
     </div>
   );

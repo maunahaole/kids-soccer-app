@@ -173,6 +173,20 @@ class FamilyTests(TeamTestCase):
         self.assertEqual(self.answer(self.parent, self.players[0], "").status_code, 200)
         self.assertFalse(Attendance.objects.exists())
 
+    def test_only_a_coach_or_the_childs_own_family_says_who_is_coming(self):
+        # A second coach, the assistant, answers for anyone, on any day.
+        assistant = self.add("assistant", Membership.COACH)
+        self.assertEqual(self.answer(assistant, self.players[1]).status_code, 200)
+        self.assertEqual(self.answer(assistant, self.players[0], event=self.event(days=-1)).status_code, 200)
+        # Another family, even one a coach has confirmed, can't answer for someone else's child.
+        self.other.confirmed = True
+        self.other.save()
+        self.other.children.set(self.players[2:3])
+        self.assertEqual(self.answer(self.other, self.players[0]).status_code, 403)
+        # Someone who isn't on the team can't even see it.
+        self.assertEqual(self.answer(self.stranger, self.players[0]).status_code, 404)
+        self.assertEqual(Attendance.objects.filter(player=self.players[0], event=self.game).count(), 0)
+
     def test_past_and_started_games_are_closed_to_families(self):
         past = self.event(days=-1)
         self.assertEqual(self.answer(self.parent, self.players[0], event=past).status_code, 400)
@@ -182,7 +196,9 @@ class FamilyTests(TeamTestCase):
 
     def test_only_one_family_gets_a_snack_date(self):
         take = {"event": self.game.id, "bringing": True}
-        self.assertEqual(self.act(self.parent, "snack", take).json()["events"][0]["snack"], "Parent")
+        game = self.act(self.parent, "snack", take).json()["events"][0]
+        # The grown-up's name, and whose family they are, so a child's name is never mistaken for theirs.
+        self.assertEqual((game["snack"], game["snack_for"]), ("Parent", [self.players[0].first_name]))
         self.assertEqual(self.act(self.other, "snack", take).status_code, 400)
         give_back = {**take, "bringing": False}
         self.assertEqual(self.act(self.other, "snack", give_back).status_code, 403)

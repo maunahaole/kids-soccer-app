@@ -87,12 +87,20 @@ def person(member):
     return member.user.first_name or "A family"
 
 
+def family_of(member):
+    """The first names of a member's players, once a coach has confirmed them, so "Alex" reads as Aria's family."""
+    if not member.confirmed:
+        return []
+    return [p.first_name for p in member.children.all()]
+
+
 def team_page(member):
     """Everything one member may see of their team. Coach-only details are added only for a coach."""
     team = member.team
     players = list(team.players.all())
     events = list(
         team.events.select_related("snack_by__user").prefetch_related(
+            "snack_by__children",
             "attendance", "saved_quarters__playing", "saved_quarters__present"
         )
     )
@@ -129,6 +137,7 @@ def team_page(member):
                 "team_plan": e.team_plan_id,
                 "drills": e.drills,
                 "snack": person(e.snack_by) if e.snack_by else "",
+                "snack_for": family_of(e.snack_by) if e.snack_by else [],
                 "snack_is_mine": e.snack_by_id == member.id,
                 "attendance": {a.player_id: a.status for a in e.attendance.all()},
                 **({"opponent": e.opponent} if member.is_coach else {}),
