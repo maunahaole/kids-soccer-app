@@ -61,6 +61,7 @@ export default function DayPicker({ events, chosen, today, onPick, name }) {
           <div className="days" role="group" onScroll={look} aria-label="The season: pick a practice or a game. Use the arrow keys to move between days." ref={row} onKeyDown={step}>
             {events.map((event) => {
               const game = event.kind === 'game';
+              const number = game && events.filter((e) => e.kind === 'game').indexOf(event) + 1;
               const skill = !game && name?.(event);
               return (
                 <button
@@ -77,7 +78,7 @@ export default function DayPicker({ events, chosen, today, onPick, name }) {
                   </b>
                   <span>
                     {skill && <span className="hidden">Practice: </span>}
-                    {game ? 'Game' : skill || 'Practice'}
+                    {game ? `Game ${number}` : skill || 'Practice'}
                   </span>
                 </button>
               );
