@@ -68,7 +68,6 @@ export default function Games({ page, pick, onChange }) {
             <Link to={`/team/${page.team.id}/manage`}>Go to Manage</Link>
           </p>
         )}
-        {games.length > 1 && <SnackSchedule page={page} games={games} onChange={onChange} />}
         <section>
           <h2>All games</h2>
           {!games.length && <p>No games yet.</p>}
@@ -89,6 +88,7 @@ export default function Games({ page, pick, onChange }) {
             ))}
           </div>
         </section>
+        {games.length > 1 && <SnackSchedule page={page} games={games} onChange={onChange} />}
         <Calendar page={page} />
         {page.me.role === 'family' && page.me.children.length > 0 && (
           <section>
