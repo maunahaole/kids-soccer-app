@@ -3,9 +3,10 @@ import { dayNumber, month, over, upcoming } from '../dates';
 
 /**
  * The season on the pitch, on every team page: practices are round and games are square.
- * `chosen` is the day the page below is showing, if it shows one. A day that is over turns pale, with a tick.
+ * `chosen` is the day the page below is showing, if it shows one. On Games the practices fade back, and on
+ * Practices the games do (`focus`), but they stay there to tap. A day that is over turns pale, with a tick.
  */
-export default function DayPicker({ events, chosen, now, onPick, name }) {
+export default function DayPicker({ events, chosen, focus, now, onPick, name }) {
   const row = useRef(null);
   const show = chosen ?? events[upcoming(events, now.date)];
   // On a phone the row slides sideways, so bring the day that matters into the middle.
@@ -48,10 +49,10 @@ export default function DayPicker({ events, chosen, now, onPick, name }) {
     <div className="band">
       <div className="in">
         <p className="key" aria-hidden="true">
-          <span>
+          <span className={focus === 'game' ? 'aside' : undefined}>
             <i /> Practice
           </span>
-          <span>
+          <span className={focus === 'practice' ? 'aside' : undefined}>
             <i className="game" /> Game
           </span>
           <span>
@@ -71,7 +72,7 @@ export default function DayPicker({ events, chosen, now, onPick, name }) {
               return (
                 <button
                   key={event.id}
-                  className={[game && 'game', done && 'finished'].filter(Boolean).join(' ') || undefined}
+                  className={[game && 'game', done && 'finished', focus && event.kind !== focus && 'aside'].filter(Boolean).join(' ') || undefined}
                   aria-pressed={chosen ? event.id === chosen.id : undefined}
                   data-show={event === show ? '' : undefined}
                   tabIndex={event === show ? 0 : -1}

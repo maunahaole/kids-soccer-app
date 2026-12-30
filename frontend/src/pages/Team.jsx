@@ -111,7 +111,7 @@ export default function Team() {
       )}
       <Install />
       {page.events.length > 0 && (
-        <DayPicker events={page.events} chosen={chosen} now={now} onPick={open} name={(e) => planOf(e, plans)?.skill} />
+        <DayPicker events={page.events} chosen={chosen} focus={kind} now={now} onPick={open} name={(e) => planOf(e, plans)?.skill} />
       )}
       <Page key={key} page={page} now={now} pick={pick} onNoDay={setNoDay} onChange={set} reload={reload} />
     </>

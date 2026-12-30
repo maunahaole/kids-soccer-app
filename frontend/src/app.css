@@ -120,6 +120,10 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 .days b { display: grid; place-content: center; width: 60px; height: 60px; border-radius: 50%; background: #fff; color: var(--dark); font: 700 23px/1 var(--head); box-shadow: 0 4px 0 #0003; }
 .days small { color: inherit; font-size: 14px; font-weight: 600; margin-bottom: 2px; }
 .days button:hover b { background: #fff3b8; }
+/* The other kind of day, on Games or Practices: still there, but quieter. */
+.days .aside { opacity: .4; transition: opacity .15s; }
+.days .aside:is(:hover, :focus-visible) { opacity: 1; }
+.key .aside { opacity: .5; }
 /* A game is a dark square, a practice a white circle: told apart by shape and by its label, not by colour alone. */
 .days .game b { border-radius: 12px; background: var(--dark); color: #fff; box-shadow: 0 0 0 2px #fff, 0 4px 0 #0003; }
 .days .game:hover b { background: #000; }
