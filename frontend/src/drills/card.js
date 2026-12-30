@@ -5,7 +5,7 @@ export const EMPTY = { name: '', setup: '', how: '', learning: '', cues: ['', ''
 export const MOST = { name: 60, setup: 300, how: 700, learning: 160, cue: 80, say: 28 };
 
 /** Text that fits, cut after a whole sentence or else a whole word. */
-export function fit(value, most) {
+function fit(value, most) {
   const text = typeof value === 'string' ? value.replace(/[*_#`]+/g, '').replace(/\s+/g, ' ').trim() : '';
   if (text.length <= most) return text;
   const start = text.slice(0, most);

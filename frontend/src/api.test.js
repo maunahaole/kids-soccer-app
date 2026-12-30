@@ -40,9 +40,26 @@ test('a refused request tells the listener, so the session is checked again', as
   expect(heard).toHaveBeenCalledTimes(1);
 
   stop();
-  vi.stubGlobal('fetch', vi.fn(async () => answer(403, {})));
-  await expect(api('GET', '/api/teams/9/page/')).rejects.toMatchObject({ status: 403 });
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, {})));
+  await expect(api('GET', '/api/teams/9/page/')).rejects.toMatchObject({ status: 401 });
   expect(heard).toHaveBeenCalledTimes(1);
+});
+
+test('a rule that says no is not a sign-out, so the session isn’t checked again', async () => {
+  const heard = vi.fn();
+  const stop = onRefused(heard);
+  vi.stubGlobal('fetch', vi.fn(async () => answer(403, { detail: 'That’s another family’s date.' })));
+  await expect(post('/api/events/1/snack/')).rejects.toMatchObject({ status: 403, message: 'That’s another family’s date.' });
+  vi.stubGlobal('fetch', vi.fn(async () => answer(403, { detail: 'You do not have permission to perform this action.' })));
+  await expect(api('GET', '/api/teams/9/page/')).rejects.toMatchObject({ status: 403 });
+  expect(heard).not.toHaveBeenCalled();
+
+  vi.stubGlobal('fetch', vi.fn(async () => answer(403, { detail: 'CSRF Failed: CSRF token missing.' })));
+  await expect(post('/api/events/1/snack/')).rejects.toMatchObject({ status: 403, message: 'Please sign in again.' });
+  vi.stubGlobal('fetch', vi.fn(async () => answer(401, {})));
+  await expect(api('GET', '/api/me/')).rejects.toMatchObject({ status: 401 });
+  expect(heard).toHaveBeenCalledTimes(2);
+  stop();
 });
 
 test('a signal is passed to fetch, and stopping throws the AbortError itself', async () => {

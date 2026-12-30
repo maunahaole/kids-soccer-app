@@ -5,9 +5,9 @@ import { hours, shortDay } from '../../dates';
 import Problem from '../../parts/Problem';
 import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
-import { choiceOf, planOf, plansOf } from '../../periods';
+import { waitingForCoach } from '../../people';
+import { choiceOf, planOf } from '../../periods';
 import { useSession, zoneHere } from '../../session';
-import { useSaved } from '../../useSaved';
 import Import from './Import';
 
 export default function Manage(props) {
@@ -114,10 +114,10 @@ function Roster({ page, reload }) {
 }
 
 /** One kind of event: the games, or the practices. */
-function Schedule({ page, reload, kind }) {
+// Team.jsx reads the library and the team's plans once, for every tab.
+function Schedule({ page, reload, kind, library, plans }) {
   const game = kind === 'game';
   const events = page.events.filter((e) => e.kind === kind);
-  const { data: library } = useSaved('/api/library/');
   const [editing, setEditing] = useState(null); // an event, {kind} for a new one, or null
   const unused = game ? [] : library?.plans.filter((p) => !page.events.some((e) => e.plan === p.id)) ?? [];
   return (
@@ -128,7 +128,7 @@ function Schedule({ page, reload, kind }) {
         {events.map((e) =>
           editing?.id === e.id ? (
             <li key={e.id} className="open">
-              <EventForm page={page} event={e} onDone={() => setEditing(null)} reload={reload} />
+              <EventForm page={page} event={e} onDone={() => setEditing(null)} reload={reload} library={library} plans={plans} />
             </li>
           ) : (
             <li key={e.id}>
@@ -143,7 +143,15 @@ function Schedule({ page, reload, kind }) {
         )}
       </ul>
       {editing && !editing.id ? (
-        <EventForm key={editing.season ? 'season' : editing.kind} page={page} event={editing} onDone={() => setEditing(null)} reload={reload} />
+        <EventForm
+          key={editing.season ? 'season' : editing.kind}
+          page={page}
+          event={editing}
+          onDone={() => setEditing(null)}
+          reload={reload}
+          library={library}
+          plans={plans}
+        />
       ) : (
         <div className="buttons">
           <button className="btn" onClick={() => setEditing({ kind, arrive_minutes: game ? 15 : 0 })}>
@@ -160,14 +168,12 @@ function Schedule({ page, reload, kind }) {
   );
 }
 
-function EventForm({ page, event, onDone, reload }) {
-  const { data: library } = useSaved('/api/library/');
+function EventForm({ page, event, onDone, reload, library, plans }) {
   const { busy, error, run } = useAction();
   const game = event.kind === 'game';
   // A new day starts from the last one like it, since the place and time are often the same.
   const like = event.id ? event : { ...page.events.filter((e) => e.kind === event.kind).at(-1), date: '', opponent: '', ...event };
 
-  const plans = library ? plansOf(page, library) : [];
   const now = event.id && planOf(event, plans);
 
   const submit = (e) => {
@@ -278,8 +284,6 @@ function Members({ page, onChange }) {
       onChange(await setPlayers(picking.id, picking.children));
       setPicking(null);
     });
-  // A family's own pick counts only once a coach agrees, because anyone with the invite link can join and pick.
-  const waiting = (m) => m.role === 'family' && m.children.length > 0 && m.confirmed === false;
   const tick = (id) =>
     setPicking({ ...picking, children: picking.children.includes(id) ? picking.children.filter((c) => c !== id) : [...picking.children, id] });
   const names = (ids) =>
@@ -323,7 +327,7 @@ function Members({ page, onChange }) {
             <li key={m.id}>
               <span>
                 <b>{m.name}</b> {m.role === 'coach' ? 'Coach' : names(m.children) || 'No player chosen'}
-                {waiting(m) && <em> (waiting for you to confirm)</em>}
+                {waitingForCoach(m) && <em> (waiting for you to confirm)</em>}
                 <small>{m.email}</small>
               </span>
               {!m.is_me && (
@@ -334,7 +338,7 @@ function Members({ page, onChange }) {
                     </button>
                   ) : (
                     <>
-                      {waiting(m) && (
+                      {waitingForCoach(m) && (
                         <button
                           className="plain"
                           disabled={busy}

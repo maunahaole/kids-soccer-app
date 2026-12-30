@@ -10,7 +10,7 @@ const GROUPS = [
 
 // AYSO's six philosophies, in short. More at ayso.org.
 const PRINCIPLES = [
-  ['Everyone Plays', 'Every player plays at least half of every game.', 'The playing time plan gives each player who comes at least 2 of the 4 quarters.'],
+  ['Everyone Plays', 'Every player plays at least half of every game.', 'The playing time plan shares the quarters as evenly as the roster allows, over the whole season.'],
   ['Balanced Teams', 'New teams are formed each year and made as even as possible.', 'Practice matches use even teams.'],
   ['Open Registration', 'Any child who wants to play can sign up.', 'No tryouts, and every level is welcome.'],
   ['Positive Coaching', 'Praising effort helps kids enjoy soccer, and that builds skill.', 'Every player gets a shout-out before going home.'],
@@ -24,8 +24,18 @@ const TABS = [
   ['principles', 'AYSO principles'],
 ];
 
-export default function Learn() {
-  const { data: library, error } = useSaved('/api/library/');
+/** On a team page Team.jsx hands over the library. The public /library page has no team, so it reads its own. */
+export default function Learn(props) {
+  return 'library' in props ? <Topics library={props.library} error={props.libraryError} /> : <OnItsOwn />;
+}
+
+function OnItsOwn() {
+  // It changes only on a deploy, so coming back to the app doesn't read it again.
+  const { data, error } = useSaved('/api/library/', undefined, { onReturn: false });
+  return <Topics library={data} error={error} />;
+}
+
+function Topics({ library, error }) {
   const [tab, setTab] = useState('skills');
   return (
     <main className="in">

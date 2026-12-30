@@ -111,3 +111,54 @@ test('onFresh runs before the fresh answer is saved, and not for a late one', as
   await act(() => calls[1].answer(200, { n: 'fresh' }));
   expect(seen).toEqual([[{ n: 'fresh' }, null]]);
 });
+
+/** Two screens reading the same path at once. */
+let other;
+function Two({ path, options }) {
+  now = useSaved(path, undefined, options);
+  other = useSaved(path, undefined, options);
+  return null;
+}
+const showTwo = (path, options) => act(() => root.render(createElement(Two, { path, options })));
+const comeBack = () => act(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('screens reading the same path at once share one request, and so does coming back to the app', async () => {
+  const calls = slowFetch();
+  await showTwo('/api/a/');
+  expect(calls).toHaveLength(1);
+  await act(() => calls[0].answer(200, { n: 1 }));
+  expect([now.data, other.data]).toEqual([{ n: 1 }, { n: 1 }]);
+
+  await comeBack();
+  expect(calls).toHaveLength(2);
+  await act(() => calls[1].answer(200, { n: 2 }));
+  expect([now.data, other.data]).toEqual([{ n: 2 }, { n: 2 }]);
+});
+
+test('a reload asked for after a change never joins a read that began before it', async () => {
+  const calls = slowFetch();
+  await showTwo('/api/a/');
+  act(() => void now.reload());
+  expect(calls).toHaveLength(2);
+  await act(() => calls[1].answer(200, { n: 'after the change' }));
+  await act(() => calls[0].answer(200, { n: 'before the change' }));
+  expect(now.data).toEqual({ n: 'after the change' });
+});
+
+test('onReturn: false reads only when the screen opens', async () => {
+  const calls = slowFetch();
+  await showTwo('/api/a/', { onReturn: false });
+  await act(() => calls[0].answer(200, { n: 1 }));
+  await comeBack();
+  expect(calls).toHaveLength(1);
+});
+
+test('the listener for coming back goes away with the last screen that reads the path', async () => {
+  const calls = slowFetch();
+  await showTwo('/api/a/');
+  await act(() => calls[0].answer(200, { n: 1 }));
+  act(() => root.unmount());
+  root = createRoot(document.createElement('div'));
+  await comeBack();
+  expect(calls).toHaveLength(1);
+});

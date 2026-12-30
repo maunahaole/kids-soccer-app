@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { dayNumber, month, over, upcoming } from '../dates';
+import { dayNumber, month, numberOf, over, shownDay } from '../dates';
 
 /**
  * The season on the pitch, on every team page: practices are round and games are square.
@@ -8,7 +8,7 @@ import { dayNumber, month, over, upcoming } from '../dates';
  */
 export default function DayPicker({ events, chosen, focus, now, onPick, name }) {
   const row = useRef(null);
-  const show = chosen ?? events[upcoming(events, now.date)];
+  const show = chosen ?? shownDay(events, null, now).day;
   // On a phone the row slides sideways, so bring the day that matters into the middle.
   useEffect(() => {
     const box = row.current;
@@ -66,7 +66,7 @@ export default function DayPicker({ events, chosen, focus, now, onPick, name }) 
             {events.map((event) => {
               const game = event.kind === 'game';
               // Numbered through the season, games and practices each from 1: Game 1, Practice 1.
-              const number = events.filter((e) => e.kind === event.kind).indexOf(event) + 1;
+              const number = numberOf(events, event);
               const skill = !game && name?.(event);
               const done = over(event, now);
               return (

@@ -12,14 +12,16 @@ export class ApiError extends Error {
 const OURS = /^\/api\//;
 // What Django REST framework says when nobody is signed in, or the page is too old to be trusted.
 const SIGNED_OUT = /^(Authentication credentials|CSRF Failed)/;
+// Our own rules refuse with 403 too ("That's another family's date."), and those don't mean the session ended.
+const signedOut = (status, body, path) =>
+  OURS.test(path) && (status === 401 || (status === 403 && SIGNED_OUT.test(body?.detail ?? '')));
 
 // Django REST framework answers {field: [text]} or {detail: text}. django-allauth answers {errors: [{message}]}.
 export function explain(status, body, path = '') {
   // Our own limits say what to do next. Django REST framework's wording counts seconds, which helps nobody.
   if (status === 429)
     return body?.detail && !body.detail.startsWith('Request was throttled') ? body.detail : 'Too many tries. Please wait a minute and try again.';
-  if (OURS.test(path) && (status === 401 || (status === 403 && SIGNED_OUT.test(body?.detail ?? ''))))
-    return 'Please sign in again.';
+  if (signedOut(status, body, path)) return 'Please sign in again.';
   if (OURS.test(path) && status === 403 && (!body?.detail || body.detail.startsWith('You do not have permission')))
     return 'You’re not allowed to do that.';
   if (!body || (status >= 500 && !body.detail)) return 'The server had a problem. Please try again.';
@@ -55,7 +57,7 @@ export async function api(method, path, data, options = {}) {
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     // /api/start/ never refuses, so asking it who is signed in can't loop back here.
-    if (OURS.test(path) && (response.status === 401 || response.status === 403)) refused();
+    if (signedOut(response.status, body, path)) refused();
     throw new ApiError(explain(response.status, body, path), response.status, body);
   }
   return body;

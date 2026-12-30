@@ -93,8 +93,7 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 .form label.tick, .tick { display: flex; align-items: center; gap: 8px; }
 
 /* The pitch with dates */
-.band { background: var(--pitch); color: #fff; padding: 14px 0 24px; }
-.band { padding: 12px 0 18px; }
+.band { background: var(--pitch); color: #fff; padding: 12px 0 18px; }
 .band p { margin: 0; }
 .key { display: flex; gap: 4px 20px; font-size: 15px; font-weight: 600; }
 .key i { display: inline-block; width: 15px; height: 15px; margin-right: 4px; border-radius: 50%; background: #fff; vertical-align: -2px; }
@@ -232,7 +231,6 @@ li.now { background: var(--sun); color: var(--dark); border-radius: 6px; box-sha
 .liked svg { width: 17px; height: 17px; }
 
 /* Adding from a file */
-.reader label small, .check small { color: var(--dim); }
 .drop { place-items: center; padding: 26px 16px; border: 2px dashed var(--mark); border-radius: 12px; text-align: center; cursor: pointer; }
 .drop.over, .drop:hover { background: var(--soft); }
 .drop:focus-within { outline: 3px solid var(--mark); outline-offset: 2px; }

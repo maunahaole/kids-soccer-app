@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { post } from '../api';
+import { over } from '../dates';
+import { listOf } from '../people';
 import Problem from './Problem';
 import { useAction } from './useAction';
 
@@ -13,13 +15,14 @@ const GROUPS = [
 const WORD = { coming: 'coming', not_coming: 'not coming' };
 
 /** Coming / Not coming for one day, folded away under a count. Families see their own children, and a coach sees everyone. */
-export default function Attendance({ page, event, onChange }) {
+export default function Attendance({ page, now, event, onChange }) {
   const { busy, error, run } = useAction();
   const statusOf = (player) => event.attendance[player.id] || '';
   const [open, setOpen] = useState(null); // null until someone opens or closes it
   const coach = page.me.role === 'coach';
   const players = coach ? page.players : page.players.filter((p) => page.me.children.includes(p.id));
-  if (!players.length || (!coach && event.date < page.today)) return null;
+  // Like snacks, and like the server: a family can still answer on the day, by the team's own clock.
+  if (!players.length || (!coach && over(event, now.date))) return null;
   // The server refuses answers until a coach has agreed whose these players are, and Games says so once.
   // A copy of the page saved before that was sent doesn't say, so only a plain "no" hides the buttons.
   if (!coach && page.me.confirmed === false) return null;
@@ -46,7 +49,7 @@ export default function Attendance({ page, event, onChange }) {
   const groups = GROUPS.map(([status, label]) => [label, players.filter((p) => statusOf(p) === status)]);
   const count = (status) => players.filter((p) => statusOf(p) === status).length;
   const waiting = players.filter((p) => !statusOf(p));
-  const names = (list) => list.map((p) => p.first_name).join(' and ');
+  const ask = (list) => `${list.length > 1 ? 'Are' : 'Is'} ${listOf(list.map((p) => p.first_name))} coming?`;
   // A family with a child still to answer for sees the buttons straight away; otherwise it starts closed.
   const shown = open ?? (!coach && waiting.length > 0);
   return (
@@ -59,7 +62,7 @@ export default function Attendance({ page, event, onChange }) {
         ) : (
           // For a family this is where they answer, so it says so, and looks like something to tap.
           <summary className={waiting.length ? 'ask todo' : 'ask'}>
-            {waiting.length ? `Is ${names(waiting)} coming? Answer here` : `${players.map((p) => `${p.first_name}: ${WORD[statusOf(p)]}`).join(', ')}. Change`}
+            {waiting.length ? `${ask(waiting)} Answer here` : `${players.map((p) => `${p.first_name}: ${WORD[statusOf(p)]}`).join(', ')}. Change`}
           </summary>
         )}
         {coach ? (

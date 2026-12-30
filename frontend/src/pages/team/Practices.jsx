@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, post } from '../../api';
-import { clock, dayNumber, hours, longDay, month, over, upcoming } from '../../dates';
-import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt, withOwn } from '../../periods';
+import { clock, dayNumber, hours, longDay, month, over, shownDay } from '../../dates';
+import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
 import Heart from '../../parts/Heart';
@@ -11,17 +11,14 @@ import Place from '../../parts/Place';
 import Problem from '../../parts/Problem';
 import Sure from '../../parts/Sure';
 import { useAction } from '../../parts/useAction';
-import { useSaved } from '../../useSaved';
 import DrillMaker from './DrillMaker';
 
 const VIEWS = { schedule: 'Schedule', plans: 'Plans', bank: 'Drill bank' };
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
-export default function Practices({ page, now, pick, onNoDay, onChange, reload }) {
-  const { data: basics, error } = useSaved('/api/library/');
-  const library = useMemo(() => basics && withOwn(basics, page), [basics, page]);
+// Team.jsx reads the library, with the team's own drills, and its plans for every tab.
+export default function Practices({ page, now, pick, onNoDay, onChange, reload, library, libraryError: error, plans }) {
   const practices = page.events.filter((e) => e.kind === 'practice');
-  const next = upcoming(practices, now.date);
   const [view, setView] = useState('schedule');
   // A tap on the season strip opens that practice, whatever was showing.
   const [seen, setSeen] = useState(pick);
@@ -75,10 +72,7 @@ export default function Practices({ page, now, pick, onNoDay, onChange, reload }
         </main>
       </>
     );
-  const found = practices.findIndex((p) => p.id === pick?.id);
-  const at = found < 0 ? next : found;
-  const practice = practices[at];
-  const plans = library ? plansOf(page, library) : [];
+  const { day: practice, isNext, number } = shownDay(practices, pick, now);
   const planFor = (event) => planOf(event, plans);
   const plan = planFor(practice);
   const drills = drillsOf(practice, plan);
@@ -91,11 +85,11 @@ export default function Practices({ page, now, pick, onNoDay, onChange, reload }
         <div className="in">
           <div>
             <p>
-              {at === next && !over(practice, now) && 'Next: '}
-              Practice {at + 1} · {longDay(practice.date)}
+              {isNext && !over(practice, now) && 'Next: '}
+              Practice {number} · {longDay(practice.date)}
             </p>
             <h2>{plan?.skill ?? 'Practice'}</h2>
-            <Attendance page={page} event={practice} onChange={onChange} />
+            <Attendance page={page} now={now} event={practice} onChange={onChange} />
           </div>
           <dl>
             <div>
@@ -160,7 +154,7 @@ export default function Practices({ page, now, pick, onNoDay, onChange, reload }
             )}
           </section>
         )}
-        {library && !building && <Season practices={practices} at={at} library={library} planFor={planFor} />}
+        {library && !building && <Season practices={practices} here={practice} library={library} planFor={planFor} />}
       </main>
     </>
   );
@@ -339,7 +333,7 @@ function Plans({ library, page, onChange, reload, picked, onPick, onNew, schedul
   );
 }
 
-/** One practice, period by period. Without a practice it shows the plan with minutes instead of times. */
+/** One practice, period by period, with each period's time. Without a practice it shows the plan by period number only. */
 function Plan({ page, onChange, plan, library, practice, onBuild, children }) {
   const drills = practice ? drillsOf(practice, plan) : plan.drills;
   const when = (n) => {
@@ -445,11 +439,10 @@ function Learning({ text, cues }) {
   );
 }
 
-function Season({ practices, at, library, planFor }) {
+function Season({ practices, here, library, planFor }) {
   const drillsFor = (event) => drillsOf(event, planFor(event));
   const planned = practices.filter(drillsFor);
   if (planned.length < 2) return null;
-  const here = practices[at];
   const drills = library.drills.filter((d) => d.key !== 'sideline2');
   const used = (event, key) => drillsFor(event).some((d) => (d === 'sideline2' ? 'sideline' : d) === key);
   return (

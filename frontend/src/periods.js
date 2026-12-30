@@ -1,7 +1,7 @@
 import { made } from './drills/make';
 
 // A practice: free play (period 0), six periods of 10 minutes, a 2 minute cool-down (7) and cleanup (8).
-export const EXTRAS = [
+const EXTRAS = [
   { key: 'match', name: '3v3 match', setup: 'the whole field, with the two nets.', how: 'Red against blue, with no goalkeepers.' },
   {
     key: 'free',

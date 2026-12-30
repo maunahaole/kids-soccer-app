@@ -1,26 +1,26 @@
 import { Link } from 'react-router';
 import { post } from '../../api';
-import { arriveBy, hours, longDay, over, shortDay, upcoming } from '../../dates';
+import { arriveBy, hours, longDay, numberOf, over, shortDay, shownDay } from '../../dates';
 import Attendance from '../../parts/Attendance';
 import Children from '../../parts/Children';
 import Place from '../../parts/Place';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
+import { listOf, waitingForCoach } from '../../people';
 
 export default function Games({ page, now, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
-  // Today's game stays the one on top until the day is over, so nothing jumps while people are still at the field.
-  const coming = games[upcoming(games, now.date)];
   // The game in yellow: the one tapped on the season strip, or the next one.
-  const next = games.find((g) => g.id === pick?.id) ?? coming;
-  const heading = next !== coming ? `Game ${games.indexOf(next) + 1} of ${games.length}` : next?.date === now.date ? 'Today’s game' : next && !over(next, now) ? 'Next game' : 'Last game';
+  // Today's game stays the one on top until the day is over, so nothing jumps while people are still at the field.
+  const { day: next, isNext, number } = shownDay(games, pick, now);
+  const heading = !isNext ? `Game ${number} of ${games.length}` : next?.date === now.date ? 'Today’s game' : next && !over(next, now) ? 'Next game' : 'Last game';
   const toCome = games.filter((g) => !over(g, now));
   // Newest first: the game just played is the one people look back at.
   const done = games.filter((g) => over(g, now)).reverse();
   const card = (game) => (
     <article className="card" key={game.id} aria-label={shortDay(game.date)}>
       <h3>
-        {shortDay(game.date)} <span className="dim">· Game {games.indexOf(game) + 1}</span>
+        {shortDay(game.date)} <span className="dim">· Game {numberOf(games, game)}</span>
       </h3>
       <p>
         <b>{hours(game)}</b>
@@ -30,15 +30,15 @@ export default function Games({ page, now, pick, onChange }) {
         <Place event={game} />
       </p>
       {/* On every card, the game in yellow too, so no card is missing it. Both answer the same question. */}
-      <Attendance page={page} event={game} onChange={onChange} />
+      <Attendance page={page} now={now} event={game} onChange={onChange} />
       <Snack page={page} now={now} game={game} onChange={onChange} readOnly={games.length > 1} />
     </article>
   );
   const needsChildren = page.me.role === 'family' && !page.me.children.length && page.players.length > 0;
   // A family's pick counts once a coach agrees to it, because anyone with the invite link can join and pick.
   const mine = page.players.filter((p) => page.me.children.includes(p.id)).map((p) => p.first_name);
-  const waiting = page.me.role === 'family' && mine.length > 0 && page.me.confirmed === false;
-  const toConfirm = (page.members ?? []).filter((m) => m.role === 'family' && m.children.length > 0 && m.confirmed === false);
+  const waiting = mine.length > 0 && waitingForCoach(page.me);
+  const toConfirm = (page.members ?? []).filter(waitingForCoach);
   return (
     <>
       {next && (
@@ -47,7 +47,7 @@ export default function Games({ page, now, pick, onChange }) {
             <div>
               <p>{heading}</p>
               <h2>{longDay(next.date)}</h2>
-              <Attendance page={page} event={next} onChange={onChange} />
+              <Attendance page={page} now={now} event={next} onChange={onChange} />
             </div>
             <dl>
               {next.arrive_minutes > 0 && (
@@ -80,7 +80,7 @@ export default function Games({ page, now, pick, onChange }) {
         {needsChildren && <Children page={page} onChange={onChange} />}
         {waiting && (
           <p className="notice" role="status">
-            Waiting for your coach to confirm that you answer for {mine.join(' and ')}. After that you can say here who is coming.
+            Waiting for your coach to confirm that you answer for {listOf(mine)}. After that you can say here who is coming.
           </p>
         )}
         {toConfirm.length > 0 && (
@@ -145,8 +145,7 @@ function SnackSchedule({ page, now, games, onChange }) {
 const bringer = (game) => {
   const kids = game.snack_for ?? [];
   if (!kids.length) return game.snack;
-  const who = kids.length === 1 ? kids[0] : `${kids.slice(0, -1).join(', ')} and ${kids.at(-1)}`;
-  return `${game.snack} (${who}’s family)`;
+  return `${game.snack} (${listOf(kids)}’s family)`;
 };
 
 // With a schedule on the page the buttons live there only, so one game can't be answered from two places at once.

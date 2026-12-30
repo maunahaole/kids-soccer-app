@@ -58,7 +58,7 @@ class Decoders {
 }
 
 /** Puts each piece of text where it stood on the page, so columns still line up. */
-export function layOut(items) {
+function layOut(items) {
   const pieces = items.filter((i) => i.str?.trim()).map((i) => ({ text: i.str.trim(), x: i.transform[4], y: i.transform[5], end: i.transform[4] + i.width, tall: Math.abs(i.transform[3]) || 8, each: i.width / i.str.length }));
   if (!pieces.length) return '';
   const letter = pieces.map((p) => p.each).sort((a, b) => a - b)[Math.floor(pieces.length / 2)] || 5;

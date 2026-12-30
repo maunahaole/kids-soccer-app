@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import { post } from '../../api';
-import { hours, longDay, over, shortDay, upcoming } from '../../dates';
+import { hours, longDay, over, shortDay, shownDay } from '../../dates';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
 
 export default function PlayingTime({ page, now, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
   // Today's game stays on screen until the day is over, so a coach ticking quarters after the end time isn't moved to next week's.
-  const next = upcoming(games, now.date);
-  const found = games.findIndex((g) => g.id === pick?.id);
-  const at = found < 0 ? next : found;
+  const { day: game, isNext, number } = shownDay(games, pick, now);
   const name = (id) => page.players.find((p) => p.id === id)?.first_name;
   const names = (ids) => ids.map(name).join(', ');
 
@@ -20,7 +18,6 @@ export default function PlayingTime({ page, now, pick, onChange }) {
       </main>
     );
 
-  const game = games[at];
   const plan = page.rotation.games.find((g) => g.event === game.id);
   const most = Math.max(...page.rotation.totals.map((t) => t.quarters), 1);
   return (
@@ -28,7 +25,7 @@ export default function PlayingTime({ page, now, pick, onChange }) {
       <div className="sun" aria-live="polite">
         <div className="in">
           <div>
-            <p>{at === next && !over(game, now) ? 'Next game' : `Game ${at + 1} of ${games.length}`}</p>
+            <p>{isNext && !over(game, now) ? 'Next game' : `Game ${number} of ${games.length}`}</p>
             <h2>{longDay(game.date)}</h2>
           </div>
           <dl>

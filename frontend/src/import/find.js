@@ -1,4 +1,5 @@
 // What to ask the model, and how to check what it says.
+import { later, weekday } from '../dates';
 import { checkAsks } from './limits';
 import { ask } from './ollama';
 
@@ -37,7 +38,7 @@ const DAY = /\b(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)(day|sday|nesda
  * In a table with a column for each weekday, a time's day is only clear from where it stands.
  * This writes the day in front of each time, so the model doesn't have to line up the columns.
  */
-export function nameDays(lines) {
+function nameDays(lines) {
   let days = null; // where each weekday's column starts
   let head = ''; // the line with the weekdays
   const out = lines.map((line) => {
@@ -64,7 +65,7 @@ export function nameDays(lines) {
 const TIME = /\d\s*:\s*\d\d|\d\s*[ap]\b|\d\s*[ap]\.?m/i;
 
 /** The parts of a file worth sending. A league's schedule is mostly other teams, and leaving them out is faster and safer. */
-export function pieces(all, names) {
+function pieces(all, names) {
   const { lines, head } = nameDays(all.split('\n').filter((l) => l.trim()));
   const top = lines.slice(0, 5); // usually the column names
   // The first name that turns up in several lines with a time, so a coach's last name isn't used where the team code would do.
@@ -83,7 +84,7 @@ export function pieces(all, names) {
 }
 
 /** "5:30 PM", "17:30" or "5p" as HH:MM, or "" */
-export function time(said) {
+function time(said) {
   const m = String(said).match(/^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*([ap])?\.?(?:m\.?)?\s*$/i);
   if (!m) return '';
   let h = Number(m[1]);
@@ -100,8 +101,6 @@ export function date(said) {
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(iso) && iso.length === 10 ? iso : '';
 }
 
-const later = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
-const weekday = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 const hourAfter = (t) => (t && t < '23:00' ? `${String(Number(t.slice(0, 2)) + 1).padStart(2, '0')}${t.slice(2)}` : '');
 
 /** Every date a weekly practice falls on. */
@@ -114,7 +113,7 @@ export function everyWeek({ weekday: name, first, last }) {
 
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 /** Whether a date is written in the file in some usual way. A small model can make one up. */
-export function isWritten(iso, source) {
+function isWritten(iso, source) {
   const [y, m, d] = iso.split('-').map(Number);
   const s = source.toLowerCase();
   return (

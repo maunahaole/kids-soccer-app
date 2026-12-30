@@ -1,7 +1,6 @@
 // A made-up answer, so the checking screen can be tried without Ollama. No file and no model is behind it.
 // Every name here is invented. Never put a real child, team or place in this file.
-const later = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
-const weekday = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
+import { later, weekday } from '../dates';
 
 /** What `find` answers, with days that start the week after `today` (YYYY-MM-DD). */
 export function example(today) {

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api, post, saved } from '../api';
 import Header from '../parts/Header';
 import Problem from '../parts/Problem';
+import Sure from '../parts/Sure';
 import { useAction } from '../parts/useAction';
 import { useSession } from '../session';
 
@@ -10,7 +11,6 @@ export default function Account() {
   const { me, reload, signOut } = useSession();
   const { busy, error, run } = useAction();
   const [name, setName] = useState(me.name);
-  const [sure, setSure] = useState(false);
 
   return (
     <>
@@ -41,19 +41,18 @@ export default function Account() {
             {me.teams.map((team) => (
               <li key={team.id}>
                 <Link to={`/team/${team.id}`}>{team.name}</Link>
-                <button
-                  className="plain"
-                  disabled={busy}
-                  onClick={() =>
+                <Sure
+                  label="Leave"
+                  warning={`Leave ${team.name}? You’ll need the invite link to come back.`}
+                  busy={busy}
+                  onYes={() =>
                     run(async () => {
                       await post(`/api/teams/${team.id}/leave/`);
                       saved.remove(`/api/teams/${team.id}/page/`);
                       await reload();
                     })
                   }
-                >
-                  Leave
-                </button>
+                />
               </li>
             ))}
           </ul>
@@ -73,25 +72,18 @@ export default function Account() {
           <p>
             <Link to="/privacy">What this app stores, and who sees it</Link>
           </p>
-          {sure ? (
-            <button
-              className="btn danger"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await api('DELETE', '/api/me/');
-                  saved.clear();
-                  await reload();
-                })
-              }
-            >
-              Yes, delete my account
-            </button>
-          ) : (
-            <button className="plain" onClick={() => setSure(true)}>
-              Delete my account
-            </button>
-          )}
+          <Sure
+            label="Delete my account"
+            warning="Delete your account for good?"
+            busy={busy}
+            onYes={() =>
+              run(async () => {
+                await api('DELETE', '/api/me/');
+                saved.clear();
+                await reload();
+              })
+            }
+          />
         </section>
       </main>
     </>

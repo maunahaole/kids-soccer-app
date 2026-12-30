@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { arriveBy, clock, hours, longDay, nowIn, over, shortDay, upcoming } from './dates';
+import { arriveBy, clock, hours, later, longDay, nowIn, numberOf, over, shortDay, shownDay, upcoming, weekday } from './dates';
 
 test('a date is read as a local day, not shifted by the time zone', () => {
   expect(longDay('2030-03-02')).toBe('Saturday, March 2');
@@ -49,4 +49,39 @@ test('nowIn reads the clock in the team zone, and falls back to the server date'
   expect(nowIn('Pacific/Honolulu', '2030-01-01', at)).toEqual({ date: '2030-03-09', time: '09:30' });
   expect(nowIn('Asia/Tokyo', '2030-01-01', at)).toEqual({ date: '2030-03-10', time: '04:30' });
   expect(nowIn('Not/AZone', '2030-01-01', at)).toEqual({ date: '2030-01-01', time: '00:00' });
+});
+
+test('later and weekday add days and name the weekday, by the calendar', () => {
+  expect(later('2030-03-09', 1)).toBe('2030-03-10');
+  expect(later('2030-03-01', -1)).toBe('2030-02-28');
+  expect(weekday('2030-03-09')).toBe(6);
+});
+
+test('numberOf counts games and practices each from 1', () => {
+  const events = [
+    { id: 1, kind: 'practice' },
+    { id: 2, kind: 'game' },
+    { id: 3, kind: 'practice' },
+    { id: 4, kind: 'game' },
+  ];
+  expect(events.map((e) => numberOf(events, e))).toEqual([1, 1, 2, 2]);
+  expect(numberOf(events.filter((e) => e.kind === 'game'), events[3])).toBe(2);
+});
+
+test('shownDay is the day tapped, or the next one, and today stays next until midnight', () => {
+  const day = { kind: 'game', start: '09:00', end: '10:00' };
+  const games = [
+    { ...day, id: 1, date: '2030-03-02' },
+    { ...day, id: 2, date: '2030-03-09' },
+    { ...day, id: 3, date: '2030-03-16' },
+  ];
+  const morning = { date: '2030-03-09', time: '08:00' };
+  expect(shownDay(games, null, morning)).toEqual({ day: games[1], isNext: true, number: 2 });
+  // After the end time today's game is over, but it is still the one shown.
+  expect(shownDay(games, null, { date: '2030-03-09', time: '11:00' }).day).toBe(games[1]);
+  expect(shownDay(games, { id: 3 }, morning)).toEqual({ day: games[2], isNext: false, number: 3 });
+  // A tap on a day of another kind leaves the next one.
+  expect(shownDay(games, { id: 99 }, morning).day).toBe(games[1]);
+  expect(shownDay(games, null, { date: '2030-04-01', time: '08:00' })).toEqual({ day: games[2], isNext: true, number: 3 });
+  expect(shownDay([], null, morning)).toEqual({ day: undefined, isNext: true, number: 0 });
 });
