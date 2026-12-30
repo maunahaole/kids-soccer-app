@@ -18,6 +18,8 @@
   --sun: #ffd53d;
   --dark: #10231a;
   --head: 'Barlow Semi Condensed', Barlow, sans-serif;
+  /* The yellow tick on a day that is over, on the strip and on a game's card. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5l2.6 2.5L10 3.5' fill='none' stroke='%2310231a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -88,7 +90,10 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 .privacy li { padding: 3px 0; }
 .add-calendar { margin-bottom: 24px; }
 .add-calendar p { margin: 4px 0 0; }
-.finished .card { opacity: .8; }
+.card.finished { position: relative; }
+.card.finished > * { opacity: .55; }
+.card.finished h3 { padding-right: 34px; }
+.card.finished::after { content: ''; position: absolute; top: 12px; right: 12px; width: 26px; height: 26px; border-radius: 50%; background: var(--sun) no-repeat center / 15px var(--tick); }
 .notice { padding: 10px 14px; border-left: 4px solid var(--sun); background: var(--soft); }
 .form label.tick, .tick { display: flex; align-items: center; gap: 8px; }
 
@@ -131,7 +136,7 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 .days .game.finished:not([aria-pressed=true]) b { background: #10231a80; color: #ffffffb3; box-shadow: 0 0 0 2px #ffffff80; }
 .days .finished > span { opacity: .75; }
 .days .finished b { position: relative; }
-.days .finished b::after { content: ''; position: absolute; top: -5px; right: -5px; width: 20px; height: 20px; border-radius: 50%; background: var(--sun) no-repeat center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5l2.6 2.5L10 3.5' fill='none' stroke='%2310231a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); box-shadow: 0 0 0 2px var(--pitch); }
+.days .finished b::after { content: ''; position: absolute; top: -5px; right: -5px; width: 20px; height: 20px; border-radius: 50%; background: var(--sun) no-repeat center / 12px var(--tick); box-shadow: 0 0 0 2px var(--pitch); }
 .days .finished:not([aria-pressed=true]):hover b { background: #fff3b8; color: var(--dark); }
 .days [aria-pressed=true] b, .days [aria-pressed=true]:hover b { background: var(--sun); color: var(--dark); box-shadow: 0 0 0 4px var(--dark), 0 0 0 7px var(--sun); }
 

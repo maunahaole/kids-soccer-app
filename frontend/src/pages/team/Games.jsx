@@ -15,10 +15,13 @@ export default function Games({ page, now, pick, onChange }) {
   const { day: next, isNext, number } = shownDay(games, pick, now);
   const heading = !isNext ? `Game ${number} of ${games.length}` : next?.date === now.date ? 'Today’s game' : next && !over(next, now) ? 'Next game' : 'Last game';
   const toCome = games.filter((g) => !over(g, now));
-  // Newest first: the game just played is the one people look back at.
-  const done = games.filter((g) => over(g, now)).reverse();
+  // One list in date order, like the strip: a game that is over stays in place, pale with the same yellow tick.
   const card = (game) => (
-    <article className="card" key={game.id} aria-label={shortDay(game.date)}>
+    <article
+      className={over(game, now) ? 'card finished' : 'card'}
+      key={game.id}
+      aria-label={`${shortDay(game.date)}${over(game, now) ? ', done' : ''}`}
+    >
       <h3>
         {shortDay(game.date)} <span className="dim">· Game {numberOf(games, game)}</span>
       </h3>
@@ -90,18 +93,12 @@ export default function Games({ page, now, pick, onChange }) {
           </p>
         )}
         <section>
-          <h2>Upcoming games</h2>
+          <h2>All games</h2>
           <Calendar page={page} />
           {!toCome.length && <p>{games.length ? 'No games to come. The season is over.' : 'No games yet.'}</p>}
-          <div className="grid">{toCome.map(card)}</div>
+          <div className="grid">{games.map(card)}</div>
         </section>
         {games.length > 1 && <SnackSchedule page={page} now={now} games={games} onChange={onChange} />}
-        {done.length > 0 && (
-          <section className="finished">
-            <h2>Completed games</h2>
-            <div className="grid">{done.map(card)}</div>
-          </section>
-        )}
         {page.me.role === 'family' && page.me.children.length > 0 && (
           <section>
             <details key={page.me.children.join()}>
