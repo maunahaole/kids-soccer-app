@@ -31,7 +31,7 @@ function thingAt(o,G,t){
 }
 export const use=(n,a='')=>`<use href="#x-${n}"${a}/>`;
 // The things on the field, back to front. Poles and nets are the same in every drill, and so are the nets' names:
-// Goal A is always on the left and Goal B on the right, so a coach can call out "shoot at B" in any game.
+// Goal A is always on the left and Goal B on the right, so a coach can call out "shoot at B" in any drill.
 const GOAL=(x,n)=>`<g class="goal" role="img" aria-label="Goal ${n}" transform="translate(${x} 228)"><circle r="19" fill="#fff" stroke="#1f2a24" stroke-width="3"/><text y="10" text-anchor="middle" font-size="29" font-weight="700" fill="#10231a">${n}</text></g>`;
 const POST=[[70,95],[730,95],[70,535],[730,535]];
 export function drill(k,alt){

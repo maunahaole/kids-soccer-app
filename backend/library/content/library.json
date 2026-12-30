@@ -299,7 +299,7 @@
    "skill": "Dribbling",
    "tip": "Tiny touches!",
    "question": "How did you keep the ball close?",
-   "match_learning": "using small touches in a real game",
+   "match_learning": "using small touches in a real match",
    "match_cues": [
     "Look for the open space.",
     "Tiny touches."
@@ -470,7 +470,7 @@
    "skill": "Passing",
    "tip": "Inside of your foot, toe up!",
    "question": "How did your partner know the pass was coming?",
-   "match_learning": "passing in a real game",
+   "match_learning": "passing in a real match",
    "match_cues": [
     "Look for the open space.",
     "Look for your teammate."

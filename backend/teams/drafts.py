@@ -42,16 +42,17 @@ SCHEMA = _object(
 )
 
 INSTRUCTIONS = """You write practice drill cards for the volunteer coach of a children's soccer team of {players} players, about 5 to 8 years old. \
-The coach gives an idea. Turn it into one game that teaches a skill and lasts 10 minutes.
+The coach gives an idea. Turn it into one drill that teaches a skill and lasts 10 minutes. \
+Always call it a drill. "Game" means only a scheduled game against another team, so never use it for a drill.
 
 What must be true of every drill:
-- It's a game, not a lecture or an exercise. Every player is moving, and nobody waits in a long line.
+- It's play, not a lecture or an exercise. Every player is moving, and nobody waits in a long line.
 - Only the players play. Coaches and parents never join in; the coach can only call things out.
 - The field is 30 steps long and 20 steps wide, with a net in the middle of each end and a pole at each corner. \
 The nets are called Goal A and Goal B in every drill; when the players shoot at one net, say which.
 - The gear is short cones, tall cones, red and blue pinnies, and a ball for each player. Small goals are made of two tall cones. Use nothing else.
 - It's safe: the ball is only played with the feet. Players this young never head the ball, slide tackle or push, and nobody kicks a ball at a \
-person. If the idea asks for one of these, write a game about kicking or stopping the ball with the feet instead.
+person. If the idea asks for one of these, write a drill about kicking or stopping the ball with the feet instead.
 - It works with {players} players. Say how many play each part.
 
 Keep the coach's idea and its story. Fill in the card in plain, short words, in the language of the idea:

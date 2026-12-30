@@ -13,9 +13,9 @@ const PRINCIPLES = [
   ['Everyone Plays', 'Every player plays at least half of every game.', 'The playing time plan gives each player who comes at least 2 of the 4 quarters.'],
   ['Balanced Teams', 'New teams are formed each year and made as even as possible.', 'Practice matches use even teams.'],
   ['Open Registration', 'Any child who wants to play can sign up.', 'No tryouts, and every level is welcome.'],
-  ['Positive Coaching', 'Praising effort helps kids enjoy the game, and that builds skill.', 'Every player gets a shout-out before going home.'],
+  ['Positive Coaching', 'Praising effort helps kids enjoy soccer, and that builds skill.', 'Every player gets a shout-out before going home.'],
   ['Good Sportsmanship', 'A safe, fair and fun place to play, built on respect.', 'We celebrate both teams.'],
-  ['Player Development', 'Every player gets to build skills and understanding as far as they can.', 'Each practice teaches one skill, and games come back so players get to know them.'],
+  ['Player Development', 'Every player gets to build skills and understanding as far as they can.', 'Each practice teaches one skill, and drills come back so players get to know them.'],
 ];
 
 const TABS = [

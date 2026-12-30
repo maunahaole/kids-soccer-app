@@ -16,7 +16,7 @@ A volunteer coach of a young kids' soccer team spends the season answering the s
 Families add it to their phone's home screen and see:
 
 - **Games**: when to arrive, where to go, a snack schedule for the season where a family picks a date, and a button to say if your child is coming
-- **Practices**: nine weekly plans that teach each skill through games, with moving pictures of every drill
+- **Practices**: nine weekly plans that teach each skill through drills, with a moving picture of every one
 - **Playing time**: who plays each quarter, shared out fairly over the whole season
 - **Skills**: eight basics step by step, and named 3v3 shapes young players can remember
 
@@ -316,6 +316,6 @@ _To be filled in by the owner._
 This project isn't made, sponsored or endorsed by AYSO (the American Youth Soccer Organization).
 
 - **The code** is under the [MIT License](LICENSE). So are the pictures the code draws, and the project's own wording.
-- **AYSO's name, manual and videos are AYSO's**, and the MIT License gives no rights to them. The practice library was written with AYSO's 8U coach manual open. No text is copied from it, but seven games keep the manual's names, their rules are adapted from it, and the skill steps follow its coaching points. The app links to AYSO's public skill videos and doesn't copy them. [NOTICE](NOTICE) says exactly which parts follow the manual and which don't. Read it before reusing the library.
+- **AYSO's name, manual and videos are AYSO's**, and the MIT License gives no rights to them. The practice library was written with AYSO's 8U coach manual open. No text is copied from it, but seven drills keep the manual's names, their rules are adapted from it, and the skill steps follow its coaching points. The app links to AYSO's public skill videos and doesn't copy them. [NOTICE](NOTICE) says exactly which parts follow the manual and which don't. Read it before reusing the library.
 - **The fonts** are not under the MIT License. Excalifont (a cut-down copy) and Barlow are under the SIL Open Font License: [OFL.txt](frontend/public/fonts/OFL.txt) for Excalifont, [Barlow-OFL.txt](frontend/public/fonts/Barlow-OFL.txt) for Barlow, and [fonts/README.txt](frontend/public/fonts/README.txt) for which is which.
 - The packages in `backend/requirements.txt` and `frontend/package.json` each keep their own license.
