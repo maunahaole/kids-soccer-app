@@ -26,7 +26,9 @@ def server_time_zone():
 
 @cache
 def time_zones():
-    return available_timezones()
+    # Only real places and UTC. Linux also lists files such as "localtime", which mean
+    # "whatever this server uses" and would change a team's times if the app moved.
+    return {name for name in available_timezones() if "/" in name or name == "UTC"}
 
 
 def a_time_zone(name):
