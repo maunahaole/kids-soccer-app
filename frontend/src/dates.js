@@ -18,8 +18,26 @@ export const clock = (time, plus = 0) => show(minutes(time) + plus);
 export const hours = (event) => `${clock(event.start)} to ${clock(event.end)}`;
 export const arriveBy = (event) => clock(event.start, -event.arrive_minutes);
 
+/**
+ * The date and time now in a team's zone, as { date: 'YYYY-MM-DD', time: 'HH:MM' }.
+ * A browser that doesn't know the zone gets the server's date for the team, at midnight.
+ */
+export function nowIn(zone, today, at = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+    const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  } catch {
+    return { date: today, time: '00:00' };
+  }
+}
+
+/** Whether an event is over: an earlier day, or today once its end time has passed. `now` may be just a date. */
+export const over = (event, now) =>
+  typeof now === 'string' ? event.date < now : event.date < now.date || (event.date === now.date && event.end.slice(0, 5) <= now.time);
+
 /** The index of the next event that isn't over, or the last one. */
-export const upcoming = (events, today) => {
-  const i = events.findIndex((e) => e.date >= today);
+export const upcoming = (events, now) => {
+  const i = events.findIndex((e) => !over(e, now));
   return i < 0 ? events.length - 1 : i;
 };

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { dayNumber, month, upcoming } from '../dates';
+import { dayNumber, month, over, upcoming } from '../dates';
 
 /**
  * The season on the pitch, on every team page: practices are round and games are square.
- * `chosen` is the day the page below is showing, if it shows one.
+ * `chosen` is the day the page below is showing, if it shows one. A day that is over turns pale, with a tick.
  */
-export default function DayPicker({ events, chosen, today, onPick, name }) {
+export default function DayPicker({ events, chosen, now, onPick, name }) {
   const row = useRef(null);
-  const show = chosen ?? events[upcoming(events, today)];
+  const show = chosen ?? events[upcoming(events, now.date)];
   // On a phone the row slides sideways, so bring the day that matters into the middle.
   useEffect(() => {
     const box = row.current;
@@ -54,6 +54,9 @@ export default function DayPicker({ events, chosen, today, onPick, name }) {
           <span>
             <i className="game" /> Game
           </span>
+          <span>
+            <i className="finished" /> Done
+          </span>
         </p>
         <div className="pitch">
           {(more.back || more.on) && arrow(-1, 'Earlier days', more.back)}
@@ -61,12 +64,14 @@ export default function DayPicker({ events, chosen, today, onPick, name }) {
           <div className="days" role="group" onScroll={look} aria-label="The season: pick a practice or a game. Use the arrow keys to move between days." ref={row} onKeyDown={step}>
             {events.map((event) => {
               const game = event.kind === 'game';
-              const number = game && events.filter((e) => e.kind === 'game').indexOf(event) + 1;
+              // Numbered through the season, games and practices each from 1: Game 1, Practice 1.
+              const number = events.filter((e) => e.kind === event.kind).indexOf(event) + 1;
               const skill = !game && name?.(event);
+              const done = over(event, now);
               return (
                 <button
                   key={event.id}
-                  className={game ? 'game' : undefined}
+                  className={[game && 'game', done && 'finished'].filter(Boolean).join(' ') || undefined}
                   aria-pressed={chosen ? event.id === chosen.id : undefined}
                   data-show={event === show ? '' : undefined}
                   tabIndex={event === show ? 0 : -1}
@@ -77,8 +82,8 @@ export default function DayPicker({ events, chosen, today, onPick, name }) {
                     {dayNumber(event.date)}
                   </b>
                   <span>
-                    {skill && <span className="hidden">Practice: </span>}
-                    {game ? `Game ${number}` : skill || 'Practice'}
+                    {done && <span className="hidden">Done: </span>}
+                    {game ? `Game ${number}` : `Practice ${number}${skill ? `: ${skill}` : ''}`}
                   </span>
                 </button>
               );

@@ -1,18 +1,38 @@
 import { Link } from 'react-router';
 import { post } from '../../api';
-import { arriveBy, hours, longDay, shortDay, upcoming } from '../../dates';
+import { arriveBy, hours, longDay, over, shortDay, upcoming } from '../../dates';
 import Attendance from '../../parts/Attendance';
 import Children from '../../parts/Children';
 import Place from '../../parts/Place';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
 
-export default function Games({ page, pick, onChange }) {
+export default function Games({ page, now, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
-  const coming = games[upcoming(games, page.today)];
+  // Today's game stays the one on top until the day is over, so nothing jumps while people are still at the field.
+  const coming = games[upcoming(games, now.date)];
   // The game in yellow: the one tapped on the season strip, or the next one.
   const next = games.find((g) => g.id === pick?.id) ?? coming;
-  const heading = next !== coming ? `Game ${games.indexOf(next) + 1} of ${games.length}` : next?.date >= page.today ? 'Next game' : 'Last game';
+  const heading = next !== coming ? `Game ${games.indexOf(next) + 1} of ${games.length}` : next?.date === now.date ? 'Today’s game' : next && !over(next, now) ? 'Next game' : 'Last game';
+  const toCome = games.filter((g) => !over(g, now));
+  // Newest first: the game just played is the one people look back at.
+  const done = games.filter((g) => over(g, now)).reverse();
+  const card = (game) => (
+    <article className="card" key={game.id} aria-label={shortDay(game.date)}>
+      <h3>
+        {shortDay(game.date)} <span className="dim">· Game {games.indexOf(game) + 1}</span>
+      </h3>
+      <p>
+        <b>{hours(game)}</b>
+        {game.arrive_minutes > 0 && <>, arrive by {arriveBy(game)}</>}
+      </p>
+      <p className="dim">
+        <Place event={game} />
+      </p>
+      {game !== next && <Attendance page={page} event={game} onChange={onChange} />}
+      <Snack page={page} now={now} game={game} onChange={onChange} readOnly={games.length > 1} />
+    </article>
+  );
   const needsChildren = page.me.role === 'family' && !page.me.children.length && page.players.length > 0;
   // A family's pick counts once a coach agrees to it, because anyone with the invite link can join and pick.
   const mine = page.players.filter((p) => page.me.children.includes(p.id)).map((p) => p.first_name);
@@ -69,27 +89,18 @@ export default function Games({ page, pick, onChange }) {
           </p>
         )}
         <section>
-          <h2>All games</h2>
+          <h2>Upcoming games</h2>
           <Calendar page={page} />
-          {!games.length && <p>No games yet.</p>}
-          <div className="grid">
-            {games.map((game) => (
-              <article className="card" key={game.id} aria-label={shortDay(game.date)}>
-                <h3>{shortDay(game.date)}</h3>
-                <p>
-                  <b>{hours(game)}</b>
-                  {game.arrive_minutes > 0 && <>, arrive by {arriveBy(game)}</>}
-                </p>
-                <p className="dim">
-                  <Place event={game} />
-                </p>
-                {game !== next && <Attendance page={page} event={game} onChange={onChange} />}
-                <Snack page={page} game={game} onChange={onChange} readOnly={games.length > 1} />
-              </article>
-            ))}
-          </div>
+          {!toCome.length && <p>{games.length ? 'No games to come. The season is over.' : 'No games yet.'}</p>}
+          <div className="grid">{toCome.map(card)}</div>
         </section>
-        {games.length > 1 && <SnackSchedule page={page} games={games} onChange={onChange} />}
+        {games.length > 1 && <SnackSchedule page={page} now={now} games={games} onChange={onChange} />}
+        {done.length > 0 && (
+          <section className="finished">
+            <h2>Completed games</h2>
+            <div className="grid">{done.map(card)}</div>
+          </section>
+        )}
         {page.me.role === 'family' && page.me.children.length > 0 && (
           <section>
             <details key={page.me.children.join()}>
@@ -104,8 +115,9 @@ export default function Games({ page, pick, onChange }) {
 }
 
 // The whole season in one list, so a family can pick a date and a coach can see who has had a turn.
-function SnackSchedule({ page, games, onChange }) {
-  const toCome = games.filter((g) => g.date >= page.today);
+// Snacks go by date, like the server: a game's snack can still be changed on its day.
+function SnackSchedule({ page, now, games, onChange }) {
+  const toCome = games.filter((g) => !over(g, now.date));
   const open = toCome.filter((g) => !g.snack).length;
   return (
     <section>
@@ -116,11 +128,11 @@ function SnackSchedule({ page, games, onChange }) {
       {/* Safari stops calling it a list once the bullets are styled away, so say it. */}
       <ul className="snacks" role="list">
         {games.map((game) => (
-          <li key={game.id} className={game.date < page.today ? 'past' : undefined}>
+          <li key={game.id} className={over(game, now.date) ? 'past' : undefined}>
             <span>
               <b>{shortDay(game.date)}</b> <span className="dim">{hours(game)}</span>
             </span>
-            <Snack page={page} game={game} onChange={onChange} inList />
+            <Snack page={page} now={now} game={game} onChange={onChange} inList />
           </li>
         ))}
       </ul>
@@ -129,21 +141,21 @@ function SnackSchedule({ page, games, onChange }) {
 }
 
 // With a schedule on the page the buttons live there only, so one game can't be answered from two places at once.
-function Snack({ page, game, onChange, inList, readOnly }) {
+function Snack({ page, now, game, onChange, inList, readOnly }) {
   const { busy, error, run } = useAction();
-  const over = game.date < page.today;
+  const past = over(game, now.date);
   const set = (bringing) =>
     run(async () => onChange(await post(`/api/teams/${page.team.id}/snack/`, { event: game.id, bringing })));
-  const mayGiveBack = !readOnly && game.snack && !over && (game.snack_is_mine || page.me.role === 'coach');
+  const mayGiveBack = !readOnly && game.snack && !past && (game.snack_is_mine || page.me.role === 'coach');
   const day = shortDay(game.date);
-  const nobody = over ? 'Nobody' : <i>Open</i>;
+  const nobody = past ? 'Nobody' : <i>Open</i>;
   return (
     <div className="snack">
       <span>
         {!inList && <b>Snack: </b>}
-        {game.snack_is_mine ? (inList ? 'You' : 'you’re bringing it') : game.snack || (inList ? nobody : over ? 'nobody' : 'open')}
+        {game.snack_is_mine ? (inList ? 'You' : 'you’re bringing it') : game.snack || (inList ? nobody : past ? 'nobody' : 'open')}
       </span>
-      {!readOnly && !game.snack && !over && (
+      {!readOnly && !game.snack && !past && (
         <button className="small" disabled={busy} onClick={() => set(true)} aria-label={`I’ll bring it, ${day}`}>
           I’ll bring it
         </button>

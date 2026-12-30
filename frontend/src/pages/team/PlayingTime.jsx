@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { post } from '../../api';
-import { hours, longDay, shortDay, upcoming } from '../../dates';
+import { hours, longDay, over, shortDay, upcoming } from '../../dates';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
 
-export default function PlayingTime({ page, pick, onChange }) {
+export default function PlayingTime({ page, now, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
-  const next = upcoming(games, page.today);
+  // Today's game stays on screen until the day is over, so a coach ticking quarters after the end time isn't moved to next week's.
+  const next = upcoming(games, now.date);
   const found = games.findIndex((g) => g.id === pick?.id);
   const at = found < 0 ? next : found;
   const name = (id) => page.players.find((p) => p.id === id)?.first_name;
@@ -27,7 +28,7 @@ export default function PlayingTime({ page, pick, onChange }) {
       <div className="sun" aria-live="polite">
         <div className="in">
           <div>
-            <p>{at === next && game.date >= page.today ? 'Next game' : `Game ${at + 1} of ${games.length}`}</p>
+            <p>{at === next && !over(game, now) ? 'Next game' : `Game ${at + 1} of ${games.length}`}</p>
             <h2>{longDay(game.date)}</h2>
           </div>
           <dl>

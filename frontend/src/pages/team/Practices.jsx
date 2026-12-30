@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, post } from '../../api';
-import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
+import { clock, dayNumber, hours, longDay, month, over, upcoming } from '../../dates';
 import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt, withOwn } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
@@ -17,11 +17,11 @@ import DrillMaker from './DrillMaker';
 const VIEWS = { schedule: 'Schedule', plans: 'Plans', bank: 'Drill bank' };
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
-export default function Practices({ page, pick, onNoDay, onChange, reload }) {
+export default function Practices({ page, now, pick, onNoDay, onChange, reload }) {
   const { data: basics, error } = useSaved('/api/library/');
   const library = useMemo(() => basics && withOwn(basics, page), [basics, page]);
   const practices = page.events.filter((e) => e.kind === 'practice');
-  const next = upcoming(practices, page.today);
+  const next = upcoming(practices, now.date);
   const [view, setView] = useState('schedule');
   // A tap on the season strip opens that practice, whatever was showing.
   const [seen, setSeen] = useState(pick);
@@ -37,9 +37,9 @@ export default function Practices({ page, pick, onNoDay, onChange, reload }) {
   }
 
   // A new team has nothing scheduled, so it starts on the plans.
-  const now = view === 'schedule' && !practices.length ? 'plans' : view;
+  const shown = view === 'schedule' && !practices.length ? 'plans' : view;
   // Plans and the drill bank show no one day, so the strip above marks none.
-  const plain = now !== 'schedule';
+  const plain = shown !== 'schedule';
   useEffect(() => {
     onNoDay(plain);
     return () => onNoDay(false);
@@ -50,7 +50,7 @@ export default function Practices({ page, pick, onNoDay, onChange, reload }) {
         {Object.entries(VIEWS)
           .filter(([key]) => key !== 'schedule' || practices.length)
           .map(([key, name]) => (
-            <button key={key} aria-pressed={now === key} onClick={() => setView(key)}>
+            <button key={key} aria-pressed={shown === key} onClick={() => setView(key)}>
               {name}
             </button>
           ))}
@@ -62,16 +62,16 @@ export default function Practices({ page, pick, onNoDay, onChange, reload }) {
     setView('plans');
   };
 
-  if (now !== 'schedule')
+  if (shown !== 'schedule')
     return (
       <>
         {views}
         <main className="in">
           {error && !library && <p role="alert">{error.message}</p>}
-          {library && now === 'plans' && (
+          {library && shown === 'plans' && (
             <Plans library={library} page={page} onChange={onChange} reload={reload} picked={planKey} onPick={setPlanKey} onNew={() => setView('bank')} scheduled={practices.length > 0} />
           )}
-          {library && now === 'bank' && <Bank library={library} page={page} onChange={onChange} reload={reload} onMade={openPlan} />}
+          {library && shown === 'bank' && <Bank library={library} page={page} onChange={onChange} reload={reload} onMade={openPlan} />}
         </main>
       </>
     );
@@ -91,8 +91,8 @@ export default function Practices({ page, pick, onNoDay, onChange, reload }) {
         <div className="in">
           <div>
             <p>
-              {at === next && practice.date >= page.today && 'Next practice: '}
-              {longDay(practice.date)}
+              {at === next && !over(practice, now) && 'Next: '}
+              Practice {at + 1} · {longDay(practice.date)}
             </p>
             <h2>{plan?.skill ?? 'Practice'}</h2>
             <Attendance page={page} event={practice} onChange={onChange} />
@@ -356,7 +356,7 @@ function Plan({ page, onChange, plan, library, practice, onBuild, children }) {
     <section>
       <PictureParts />
       <h2>What happens at practice</h2>
-      <p className="dim">Skills are taught through games of about 10 minutes, with water breaks in between. Press Play on a picture to watch it move.</p>
+      <p className="dim">Skills are taught through drills of about 10 minutes, with water breaks in between. Press Play on a picture to watch it move.</p>
       {onBuild && (
         <div className="buttons">
           <button className="btn outline" onClick={onBuild}>
@@ -370,7 +370,7 @@ function Plan({ page, onChange, plan, library, practice, onBuild, children }) {
         <article className="card drillcard">
           <Picture name="field" label="Field setup" top="First" />
           <h3>Field setup</h3>
-          <p>The field goes up first and stays up all practice. Every game happens inside it.</p>
+          <p>The field goes up first and stays up all practice. Every drill happens inside it.</p>
           <ul>
             <li>30 steps long and 20 steps wide, with a pole at each corner</li>
             <li>A 6-foot net in the middle of each end: Goal A on the left, Goal B on the right, in every drill</li>
@@ -454,13 +454,13 @@ function Season({ practices, at, library, planFor }) {
   const used = (event, key) => drillsFor(event).some((d) => (d === 'sideline2' ? 'sideline' : d) === key);
   return (
     <section>
-      <h2>Which games, which day</h2>
-      <p className="dim">Games come back, so players can think about the skill and not the rules.</p>
+      <h2>Which drills, which day</h2>
+      <p className="dim">Drills come back, so players can think about the skill and not the rules.</p>
       <div className="scroll">
         <table>
           <thead>
             <tr>
-              <th scope="col">Game</th>
+              <th scope="col">Drill</th>
               {planned.map((e) => (
                 <th scope="col" key={e.id} className={e === here ? 'sel' : ''}>
                   {month(e.date)}

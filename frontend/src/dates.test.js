@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { arriveBy, clock, hours, longDay, shortDay, upcoming } from './dates';
+import { arriveBy, clock, hours, longDay, nowIn, over, shortDay, upcoming } from './dates';
 
 test('a date is read as a local day, not shifted by the time zone', () => {
   expect(longDay('2030-03-02')).toBe('Saturday, March 2');
@@ -32,4 +32,21 @@ test('upcoming finds the next event that is not over, or the last one', () => {
   expect(upcoming(events, '2030-03-09')).toBe(2);
   expect(upcoming(events, '2030-04-01')).toBe(2);
   expect(upcoming([], '2030-04-01')).toBe(-1);
+});
+
+test('a day is over once its end time has passed in the team zone', () => {
+  const game = { date: '2030-03-09', start: '09:00:00', end: '10:00:00' };
+  expect(over(game, '2030-03-09')).toBe(false);
+  expect(over(game, '2030-03-10')).toBe(true);
+  expect(over(game, { date: '2030-03-09', time: '09:59' })).toBe(false);
+  expect(over(game, { date: '2030-03-09', time: '10:00' })).toBe(true);
+  expect(over(game, { date: '2030-03-08', time: '23:00' })).toBe(false);
+  expect(upcoming([game, { ...game, date: '2030-03-16' }], { date: '2030-03-09', time: '11:00' })).toBe(1);
+});
+
+test('nowIn reads the clock in the team zone, and falls back to the server date', () => {
+  const at = new Date('2030-03-09T19:30:00Z');
+  expect(nowIn('Pacific/Honolulu', '2030-01-01', at)).toEqual({ date: '2030-03-09', time: '09:30' });
+  expect(nowIn('Asia/Tokyo', '2030-01-01', at)).toEqual({ date: '2030-03-10', time: '04:30' });
+  expect(nowIn('Not/AZone', '2030-01-01', at)).toEqual({ date: '2030-01-01', time: '00:00' });
 });

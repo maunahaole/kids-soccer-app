@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { upcoming } from '../dates';
+import { nowIn, upcoming } from '../dates';
 import DayPicker from '../parts/DayPicker';
 import { planOf, plansOf, withOwn } from '../periods';
 import Header from '../parts/Header';
@@ -34,6 +34,20 @@ export default function Team() {
   const [pick, setPick] = useState(null);
   const [noDay, setNoDay] = useState(false); // the page below is showing something other than one day
   const { data: library } = useSaved('/api/library/');
+  // The team's clock, checked each minute and on coming back to the app, so a day turns to done by itself once it's over.
+  const zone = page?.team.time_zone;
+  const today = page?.today;
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const again = () => setTick((n) => n + 1);
+    const timer = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, []);
+  const now = useMemo(() => nowIn(zone, today), [zone, today, tick]);
   const plans = useMemo(() => (page && library ? plansOf(page, withOwn(library, page)) : []), [page, library]);
 
   // Taken off the team: the list of teams needs a fresh look too.
@@ -66,7 +80,7 @@ export default function Team() {
   // The strip marks the day the page below is showing. Skills and Manage show no single day.
   const kind = SHOWS[key];
   const days = page.events.filter((e) => e.kind === kind);
-  const chosen = noDay ? undefined : (days.find((e) => e.id === pick?.id) ?? days[upcoming(days, page.today)]);
+  const chosen = noDay ? undefined : (days.find((e) => e.id === pick?.id) ?? days[upcoming(days, now.date)]);
   const open = (event) => {
     setPick({ id: event.id });
     const to = event.kind === 'practice' ? 'practices' : key === 'playing-time' ? key : 'games';
@@ -97,9 +111,9 @@ export default function Team() {
       )}
       <Install />
       {page.events.length > 0 && (
-        <DayPicker events={page.events} chosen={chosen} today={page.today} onPick={open} name={(e) => planOf(e, plans)?.skill} />
+        <DayPicker events={page.events} chosen={chosen} now={now} onPick={open} name={(e) => planOf(e, plans)?.skill} />
       )}
-      <Page key={key} page={page} pick={pick} onNoDay={setNoDay} onChange={set} reload={reload} />
+      <Page key={key} page={page} now={now} pick={pick} onNoDay={setNoDay} onChange={set} reload={reload} />
     </>
   );
 }
