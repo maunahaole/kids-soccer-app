@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api, post } from '../../api';
 import { clock, dayNumber, hours, longDay, month, upcoming } from '../../dates';
 import { BLANK, choiceOf, details, drillsOf, menu, planOf, plansOf, startsAt, withOwn } from '../../periods';
 import Attendance from '../../parts/Attendance';
 import Builder from '../../parts/Builder';
-import DayPicker from '../../parts/DayPicker';
 import Heart from '../../parts/Heart';
 import Picture, { PictureParts } from '../../parts/Picture';
 import Place from '../../parts/Place';
@@ -18,18 +17,33 @@ import DrillMaker from './DrillMaker';
 const VIEWS = { schedule: 'Schedule', plans: 'Plans', bank: 'Drill bank' };
 const cap = (text) => text[0].toUpperCase() + text.slice(1);
 
-export default function Practices({ page, onChange, reload }) {
+export default function Practices({ page, pick, onNoDay, onChange, reload }) {
   const { data: basics, error } = useSaved('/api/library/');
   const library = useMemo(() => basics && withOwn(basics, page), [basics, page]);
   const practices = page.events.filter((e) => e.kind === 'practice');
   const next = upcoming(practices, page.today);
-  const [picked, setPicked] = useState(null);
   const [view, setView] = useState('schedule');
+  // A tap on the season strip opens that practice, whatever was showing.
+  const [seen, setSeen] = useState(pick);
   const [planKey, setPlanKey] = useState(null); // the one open on the plans tab
   const [building, setBuilding] = useState(null); // the practice a coach is changing
 
+  if (pick !== seen) {
+    setSeen(pick);
+    if (practices.some((p) => p.id === pick?.id)) {
+      setView('schedule');
+      if (pick.id !== building) setBuilding(null);
+    }
+  }
+
   // A new team has nothing scheduled, so it starts on the plans.
   const now = view === 'schedule' && !practices.length ? 'plans' : view;
+  // Plans and the drill bank show no one day, so the strip above marks none.
+  const plain = now !== 'schedule';
+  useEffect(() => {
+    onNoDay(plain);
+    return () => onNoDay(false);
+  }, [plain, onNoDay]);
   const views = (
     <div className="views">
       <div className="in" role="group" aria-label="Show">
@@ -61,7 +75,7 @@ export default function Practices({ page, onChange, reload }) {
         </main>
       </>
     );
-  const found = practices.findIndex((p) => p.id === picked);
+  const found = practices.findIndex((p) => p.id === pick?.id);
   const at = found < 0 ? next : found;
   const practice = practices[at];
   const plans = library ? plansOf(page, library) : [];
@@ -73,12 +87,6 @@ export default function Practices({ page, onChange, reload }) {
   return (
     <>
       {views}
-      <div className="band">
-        <div className="in">
-          {page.team.what_to_bring && <p>Bring: {page.team.what_to_bring}.</p>}
-          <DayPicker events={practices} at={at} onPick={setPicked} label="Pick a practice" name={(e) => planFor(e)?.skill} />
-        </div>
-      </div>
       <div className="sun" aria-live="polite">
         <div className="in">
           <div>
@@ -96,6 +104,14 @@ export default function Practices({ page, onChange, reload }) {
                 {hours(practice)}, <Place event={practice} />
               </dd>
             </div>
+            {page.team.what_to_bring && (
+              <div>
+                <dt>Bring</dt>
+                <dd>
+                  <span className="note">{page.team.what_to_bring}</span>
+                </dd>
+              </div>
+            )}
             {plan?.tip && (
               <>
                 <div>

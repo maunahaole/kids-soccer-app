@@ -1,5 +1,8 @@
-import { useEffect } from 'react';
-import { Link, useParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { upcoming } from '../dates';
+import DayPicker from '../parts/DayPicker';
+import { planOf, plansOf, withOwn } from '../periods';
 import Header from '../parts/Header';
 import Install from '../parts/Install';
 import Problem from '../parts/Problem';
@@ -19,10 +22,19 @@ const TABS = [
   ['manage', 'Manage', Manage],
 ];
 
+// The kind of day each page shows one of.
+const SHOWS = { games: 'game', practices: 'practice', 'playing-time': 'game' };
+
 export default function Team() {
   const { id, tab = 'games' } = useParams();
   const { data: page, stale, error, set, reload } = useSaved(`/api/teams/${id}/page/`);
   const session = useSession();
+  const navigate = useNavigate();
+  // The day tapped on the season strip. A new object each tap, so a page can tell a second tap on the same day.
+  const [pick, setPick] = useState(null);
+  const [noDay, setNoDay] = useState(false); // the page below is showing something other than one day
+  const { data: library } = useSaved('/api/library/');
+  const plans = useMemo(() => (page && library ? plansOf(page, withOwn(library, page)) : []), [page, library]);
 
   // Taken off the team: the list of teams needs a fresh look too.
   const gone = error?.status === 404 || error?.status === 401 || error?.status === 403;
@@ -51,6 +63,15 @@ export default function Team() {
   const coach = page.me.role === 'coach';
   const tabs = TABS.filter(([key]) => coach || key !== 'manage');
   const [key, label, Page] = tabs.find(([k]) => k === tab) ?? tabs[0];
+  // The strip marks the day the page below is showing. Skills and Manage show no single day.
+  const kind = SHOWS[key];
+  const days = page.events.filter((e) => e.kind === kind);
+  const chosen = noDay ? undefined : (days.find((e) => e.id === pick?.id) ?? days[upcoming(days, page.today)]);
+  const open = (event) => {
+    setPick({ id: event.id });
+    const to = event.kind === 'practice' ? 'practices' : key === 'playing-time' ? key : 'games';
+    if (to !== key) navigate(`/team/${id}/${to}`);
+  };
   return (
     <>
       <Header title={page.team.name} tab={label}>
@@ -63,7 +84,7 @@ export default function Team() {
         )}
         <nav className="tabs" aria-label="Team pages">
           {tabs.map(([k, label]) => (
-            <Link key={k} to={`/team/${id}/${k}`} aria-current={k === key ? 'page' : undefined}>
+            <Link key={k} to={`/team/${id}/${k}`} aria-current={k === key ? 'page' : undefined} onClick={() => setPick(null)}>
               {label}
             </Link>
           ))}
@@ -75,7 +96,10 @@ export default function Team() {
         </p>
       )}
       <Install />
-      <Page key={key} page={page} onChange={set} reload={reload} />
+      {page.events.length > 0 && (
+        <DayPicker events={page.events} chosen={chosen} today={page.today} onPick={open} name={(e) => planOf(e, plans)?.skill} />
+      )}
+      <Page key={key} page={page} pick={pick} onNoDay={setNoDay} onChange={set} reload={reload} />
     </>
   );
 }

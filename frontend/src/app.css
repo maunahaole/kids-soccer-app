@@ -91,17 +91,25 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 
 /* The pitch with dates */
 .band { background: var(--pitch); color: #fff; padding: 14px 0 24px; }
+.band { padding: 12px 0 18px; }
 .band p { margin: 0; }
-.pitch { position: relative; margin-top: 14px; border: 3px solid #ffffff80; }
+.key { display: flex; gap: 4px 20px; font-size: 15px; font-weight: 600; }
+.key i { display: inline-block; width: 15px; height: 15px; margin-right: 4px; border-radius: 50%; background: #fff; vertical-align: -2px; }
+.key i.game { border-radius: 4px; background: var(--dark); box-shadow: 0 0 0 2px #fff; }
+.pitch { position: relative; margin-top: 10px; border: 3px solid #ffffff80; }
 .pitch::before, .pitch::after { content: ''; position: absolute; pointer-events: none; }
 .pitch::before { left: 50%; top: 0; bottom: 0; border-left: 3px solid #ffffff26; }
 .pitch::after { left: 50%; top: 50%; width: 100px; height: 100px; margin: -50px; border: 3px solid #ffffff26; border-radius: 50%; }
-.days { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 14px 4px; padding: 20px 8px 16px; }
-.days button { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; line-height: 1.15; }
+/* One row that slides: a season of practices and games is too many days to wrap on every page. */
+.days { position: relative; display: flex; padding: 18px 6px 12px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-color: #ffffff80 transparent; }
+.days button { flex: 1 0 86px; scroll-snap-align: center; overflow-wrap: anywhere; position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; line-height: 1.15; }
 .days b { display: grid; place-content: center; width: 60px; height: 60px; border-radius: 50%; background: #fff; color: var(--dark); font: 700 23px/1 var(--head); box-shadow: 0 4px 0 #0003; }
 .days small { color: inherit; font-size: 14px; font-weight: 600; margin-bottom: 2px; }
 .days button:hover b { background: #fff3b8; }
-.days [aria-pressed=true] b { background: var(--sun); box-shadow: 0 0 0 4px var(--dark), 0 0 0 7px var(--sun); }
+/* A game is a dark square, a practice a white circle: told apart by shape and by its label, not by colour alone. */
+.days .game b { border-radius: 12px; background: var(--dark); color: #fff; box-shadow: 0 0 0 2px #fff, 0 4px 0 #0003; }
+.days .game:hover b { background: #000; }
+.days [aria-pressed=true] b, .days [aria-pressed=true]:hover b { background: var(--sun); color: var(--dark); box-shadow: 0 0 0 4px var(--dark), 0 0 0 7px var(--sun); }
 
 /* The day in yellow */
 .sun { background: var(--sun); color: var(--dark); padding: 26px 0 30px; }
@@ -279,6 +287,7 @@ td i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; bac
   #root:has(.tabs) { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
   .stale { bottom: calc(74px + env(safe-area-inset-bottom)); }
   .bench { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .days button { flex-basis: 82px; }
   /* The menu slides sideways. Dragging a drill down takes it out. */
   .menu { margin: 0 -16px; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); }
   .menu > div { display: flex; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; }

@@ -7,10 +7,12 @@ import Place from '../../parts/Place';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
 
-export default function Games({ page, onChange }) {
+export default function Games({ page, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
-  const next = games[upcoming(games, page.today)];
-  const soon = next && next.date >= page.today;
+  const coming = games[upcoming(games, page.today)];
+  // The game in yellow: the one tapped on the season strip, or the next one.
+  const next = games.find((g) => g.id === pick?.id) ?? coming;
+  const heading = next !== coming ? `Game ${games.indexOf(next) + 1} of ${games.length}` : next?.date >= page.today ? 'Next game' : 'Last game';
   const needsChildren = page.me.role === 'family' && !page.me.children.length && page.players.length > 0;
   // A family's pick counts once a coach agrees to it, because anyone with the invite link can join and pick.
   const mine = page.players.filter((p) => page.me.children.includes(p.id)).map((p) => p.first_name);
@@ -19,10 +21,10 @@ export default function Games({ page, onChange }) {
   return (
     <>
       {next && (
-        <div className="sun">
+        <div className="sun" aria-live="polite">
           <div className="in">
             <div>
-              <p>{soon ? 'Next game' : 'Last game'}</p>
+              <p>{heading}</p>
               <h2>{longDay(next.date)}</h2>
               <Attendance page={page} event={next} onChange={onChange} />
             </div>

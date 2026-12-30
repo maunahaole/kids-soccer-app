@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import { post } from '../../api';
 import { hours, longDay, shortDay, upcoming } from '../../dates';
-import DayPicker from '../../parts/DayPicker';
 import Problem from '../../parts/Problem';
 import { useAction } from '../../parts/useAction';
 
-export default function PlayingTime({ page, onChange }) {
+export default function PlayingTime({ page, pick, onChange }) {
   const games = page.events.filter((e) => e.kind === 'game');
   const next = upcoming(games, page.today);
-  const [picked, setPicked] = useState(null);
-  const found = games.findIndex((g) => g.id === picked);
+  const found = games.findIndex((g) => g.id === pick?.id);
   const at = found < 0 ? next : found;
   const name = (id) => page.players.find((p) => p.id === id)?.first_name;
   const names = (ids) => ids.map(name).join(', ');
@@ -26,12 +24,6 @@ export default function PlayingTime({ page, onChange }) {
   const most = Math.max(...page.rotation.totals.map((t) => t.quarters), 1);
   return (
     <>
-      <div className="band">
-        <div className="in">
-          <p>{page.team.players_on_field} play at a time, and everyone takes turns resting. Pick a game to see each quarter.</p>
-          <DayPicker events={games} at={at} onPick={setPicked} label="Pick a game" />
-        </div>
-      </div>
       <div className="sun" aria-live="polite">
         <div className="in">
           <div>
@@ -53,7 +45,9 @@ export default function PlayingTime({ page, onChange }) {
       <main className="in">
         <section>
           <h2>Who plays each quarter</h2>
-          <p className="dim">Lineups can still change on game day.</p>
+          <p className="dim">
+            {page.team.players_on_field} play at a time, and everyone takes turns resting. Tap a game above to see its quarters. Lineups can still change on game day.
+          </p>
           <Quarters key={game.id} game={game} plan={plan} coach={page.me.role === 'coach'} name={name} onChange={onChange} />
         </section>
         <section>
