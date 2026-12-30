@@ -47,7 +47,8 @@ The coach gives an idea. Turn it into one game that teaches a skill and lasts 10
 What must be true of every drill:
 - It's a game, not a lecture or an exercise. Every player is moving, and nobody waits in a long line.
 - Only the players play. Coaches and parents never join in; the coach can only call things out.
-- The field is 30 steps long and 20 steps wide, with a net in the middle of each end and a pole at each corner.
+- The field is 30 steps long and 20 steps wide, with a net in the middle of each end and a pole at each corner. \
+The nets are called Goal A and Goal B in every drill; when the players shoot at one net, say which.
 - The gear is short cones, tall cones, red and blue pinnies, and a ball for each player. Small goals are made of two tall cones. Use nothing else.
 - It's safe: the ball is only played with the feet. Players this young never head the ball, slide tackle or push, and nobody kicks a ball at a \
 person. If the idea asks for one of these, write a game about kicking or stopping the ball with the feet instead.

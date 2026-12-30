@@ -30,12 +30,14 @@ function thingAt(o,G,t){
   return pos;
 }
 export const use=(n,a='')=>`<use href="#x-${n}"${a}/>`;
-// The things on the field, back to front. Poles and nets are the same in every drill.
+// The things on the field, back to front. Poles and nets are the same in every drill, and so are the nets' names:
+// Goal A is always on the left and Goal B on the right, so a coach can call out "shoot at B" in any game.
+const GOAL=(x,n)=>`<g class="goal" role="img" aria-label="Goal ${n}" transform="translate(${x} 228)"><circle r="19" fill="#fff" stroke="#1f2a24" stroke-width="3"/><text y="10" text-anchor="middle" font-size="29" font-weight="700" fill="#10231a">${n}</text></g>`;
 const POST=[[70,95],[730,95],[70,535],[730,535]];
 export function drill(k,alt){
   const D=scene(k);let n=0;
   const items=[...POST.map(p=>['pole',p,[]]),...D.act].map(a=>a[0]==='g'?`<g data-g="${n++}" style="--j:${a[1].c};--h:${a[1].h};--s:${a[1].s}"><g>${use('l0')}${use('body')}${a[1].fin?use('fin'):''}</g>${a[1].n?`<text y="-34" text-anchor="middle" font-size="25" fill="${a[1].c==='#ffd53d'?'#10231a':'#fff'}" stroke="${a[1].c==='#ffd53d'?'#10231a':'#fff'}" stroke-width=".9">${a[1].n}</text>`:''}</g>`:`<g>${use(a[0])}</g>`).join('');
-  return`<svg viewBox="24 0 752 564" role="img" aria-label="${alt||D.alt}" data-k="${safe(k)}" class="drill">${use('field')}${D.st}<g class="nets"><g transform="translate(70 315)">${use('net')}</g><g transform="translate(730 315) scale(-1 1)">${use('net')}</g></g><g class="ar">${D.ar.map(a=>`<g>${a[1].map(d=>`<path transform="${a[0]}" d="${d}" pathLength="100"/>`).join('')}<path transform="${a[2][0]}" d="${a[2][1]}"/></g>`).join('')}</g>${D.lab}<g class="on">${items}</g><g class="say"></g></svg>`;
+  return`<svg viewBox="24 0 752 564" role="img" aria-label="${alt||D.alt}" data-k="${safe(k)}" class="drill">${use('field')}${D.st}<g class="nets"><g><g transform="translate(70 315)">${use('net')}</g>${GOAL(49,'A')}</g><g><g transform="translate(730 315) scale(-1 1)">${use('net')}</g>${GOAL(751,'B')}</g></g><g class="ar">${D.ar.map(a=>`<g>${a[1].map(d=>`<path transform="${a[0]}" d="${d}" pathLength="100"/>`).join('')}<path transform="${a[2][0]}" d="${a[2][1]}"/></g>`).join('')}</g>${D.lab}<g class="on">${items}</g><g class="say"></g></svg>`;
 }
 const dash=(n,u)=>{if(!n)return u>=1?'none':`${100*u} 300`;const s=100/(n-.42);let o='',at=0;while(at<100*u){const l=Math.min(s*.58,100*u-at);o+=`${l} ${s*.42} `;at+=s}return o+'0 300'};
 // Draw one moment. t < 0 is the resting picture: start places, every arrow, and what to do.

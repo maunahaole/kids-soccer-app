@@ -373,7 +373,7 @@ function Plan({ page, onChange, plan, library, practice, onBuild, children }) {
           <p>The field goes up first and stays up all practice. Every game happens inside it.</p>
           <ul>
             <li>30 steps long and 20 steps wide, with a pole at each corner</li>
-            <li>A 6-foot net in the middle of each end</li>
+            <li>A 6-foot net in the middle of each end: Goal A on the left, Goal B on the right, in every drill</li>
             <li>Short cones for zones and gates, tall cones for small goals and targets</li>
             <li>Red and blue pinnies</li>
           </ul>
