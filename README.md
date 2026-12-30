@@ -24,7 +24,7 @@ Coaches manage the roster and schedule, drag drills into each practice, keep fav
 They can also add a roster or schedule from a PDF, Excel or Word file, a photo or pasted text (see [Reading files](#reading-files)), and make new drills: describe an idea, let a language model write the card, then fix it and save it with its own moving picture.
 Games and practices can also show up in Google Calendar or Apple Calendar.
 
-The front end is React with Vite. The backend is Django with Django REST framework, on PostgreSQL. All the names in this repository are made up.
+The front end is [React](https://react.dev) with [Vite](https://vite.dev). The backend is [Django](https://www.djangoproject.com) with [Django REST framework](https://www.django-rest-framework.org), on [PostgreSQL](https://www.postgresql.org). It is hosted on [Vercel](https://vercel.com) with the database at [Neon](https://neon.com), and sends its emails through [Brevo](https://www.brevo.com), all on free plans. All the names in this repository are made up.
 
 ## Try it
 
