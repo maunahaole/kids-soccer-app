@@ -68,9 +68,10 @@ The app uses PostgreSQL everywhere, 15 or newer. `backend/.env` needs `DATABASE_
 
 For the owner to do:
 
-- Set `DEMO=1` on Vercel, then put the live address and screenshots in the README where it says OWNER.
-- Choose how people sign up on the live site: Brevo, Google, `ALLOW_UNVERIFIED_SIGNUP=1`, or `SIGNUP=closed`. With none of them, nobody new can make an account. Until Brevo is set, nobody can reset a forgotten password.
-- Set `TIME_ZONE` on Vercel if it isn't, and check the time zone of any team that already exists (**Manage > Team details**): existing teams were given the server's zone.
+- Vercel has `DEMO=1`, `SIGNUP=closed`, `TIME_ZONE` and `BREVO_API_KEY` (December 2026). The live site only shows them once this branch is on `main`. Then put the live address and screenshots in the README where it says OWNER.
+- Brevo is half done, on hold: the account and a key limited to transactional email exist, but no sender is chosen and `FROM_EMAIL` isn't set. Finish "Email codes" in the README, try it with the owner's own address, and only then change `SIGNUP` to `open`. The owner hasn't decided between an address on a domain of their own and a new mailbox for the team; not a personal address. Until then nobody new can make an account and nobody can reset a forgotten password. The key has an expiry date, written in its Vercel note.
+- `DATABASE_URL` and `SECRET_KEY` may still be ticked for Preview in Vercel. Untick it, so a branch's preview can't reach the real database.
+- Check the time zone of any team that already exists (**Manage > Team details**): existing teams were given the server's zone.
 - Set `VITE_CONTACT` on Vercel if the Privacy page should say who to write to.
 - Fill in "Author" in the README, or decide to leave it out.
 - The owner may want the app on a subdomain of their own site. Add it to `ALLOWED_HOSTS`.

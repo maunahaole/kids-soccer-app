@@ -38,7 +38,7 @@ The automated tests and the steps under "Run it on your computer" pass. These th
 
 - the app installed on a real iPhone or Android phone
 - Google sign-in, and Apple sign-in
-- emailed codes through Brevo
+- emailed codes through Brevo: a Brevo account and key exist, but no email has been sent
 - Ollama talking to the live address (it was built and used at `localhost`)
 - Claude or OpenAI with a real key
 - **Try the demo** and the other changes on the `pre-launch-fixes` branch, on the live site or in a browser at all: they were checked with tests, lint, a build and `curl` only
@@ -109,12 +109,33 @@ This uses [Vercel](https://vercel.com) for the app and [Neon](https://neon.com) 
    | --- | --- |
    | `DATABASE_URL` | required: the connection string from Neon |
    | `SECRET_KEY` | required: 50 or more random characters, for example from a password manager |
-   | `TIME_ZONE` | recommended: your time zone, such as `Pacific/Honolulu`. Without it, a team made without a zone of its own gets UTC |
+   | `TIME_ZONE` | recommended: your time zone by its tz database name, such as `America/Chicago`. Without it, a team made without a zone of its own gets UTC |
 
-3. **Choose who can make an account**, or nobody can: see the next section.
+3. **Choose who can make an account**, or nobody can: see [Who can make an account](#who-can-make-an-account).
 4. Deploy, open the address Vercel gives you, make an account and start your team.
 
-Every push to `main` updates the app and its database tables. After you change a variable, redeploy. If you add your own domain, set `ALLOWED_HOSTS` to every address the app should answer to, separated by commas.
+Every push to `main` updates the app and its database tables: the build runs `migrate`, `createcachetable` and `load_library` for production deploys only. If you add your own domain, set `ALLOWED_HOSTS` to every address the app should answer to, separated by commas.
+
+### Adding a setting in Vercel
+
+Every setting in this README goes in the same place. In December 2026 the steps were:
+
+1. Open the project in Vercel, then **Settings > Environment Variables > Add**.
+2. Type the name exactly as written here, in capitals, and the value with no quotes around it.
+3. Under **Environments**, tick **Production** only. A preview deploy is made for every branch you push, and anything ticked for **Preview** is handed to it. With `DATABASE_URL` ticked there, a branch's unfinished code would be working on your real database.
+4. For a key or a password, turn on **Sensitive**, so Vercel never shows the value again.
+5. Use the note field to say what the value is for and where it came from. You will not remember in six months.
+6. Save, then **redeploy**: go to **Deployments**, open the menu on the newest one and choose **Redeploy**. A variable is read when the app is built and started, so a change does nothing until then. A push to `main` redeploys too.
+
+### Opening in stages
+
+You don't have to decide everything before the first deploy. This order lets you show the app before anyone can sign up:
+
+1. Set `DEMO=1` and `SIGNUP=closed`. Visitors can tap **Try the demo**. Nobody can make an account yet, you included, so use the demo yourself until step 3.
+2. Set up [email codes](#email-codes-free) or [Google sign-in](#google-sign-in-free), and try it with an address of your own.
+3. Change `SIGNUP` to `open`, or delete it, and redeploy.
+
+Keep `SIGNUP=closed` for as long as step 2 is half done. Sign-up opens as soon as `BREVO_API_KEY` is set and `SIGNUP` isn't `closed`, whether or not the sender address is ready.
 
 ### Who can make an account
 
@@ -196,7 +217,28 @@ It hasn't been tried with a real Google account.
 
 ### Email codes (free)
 
-Make a [Brevo](https://www.brevo.com) account, verify a sender, and set `BREVO_API_KEY` and `FROM_EMAIL`. People can then sign up with a password, and reset one they forgot. If the sender is a Gmail address, Brevo swaps in one of its own, so the codes may land in spam. Your own domain fixes that. It hasn't been tried with a real Brevo account.
+The app sends two kinds of email: a code to check a new address, and a link to reset a forgotten password. It sends them through [Brevo](https://www.brevo.com)'s web API, because free hosts often block the ports ordinary mail uses. Brevo's free plan was enough in December 2026. It needs two settings, and both must be there:
+
+| Name | Value |
+| --- | --- |
+| `BREVO_API_KEY` | a key from Brevo, made in step 2 |
+| `FROM_EMAIL` | the sender address you verified in step 3 |
+
+1. **Make a Brevo account.** Brevo asks for a phone number before it will send anything; finish that, or the key works and nothing arrives.
+2. **Make a key.** In Brevo, **Settings** (bottom left) **> SMTP & API > API keys > Generate a new API key**. Give it the least it needs: **Transactional email: All**, and **None** for everything else, so a leaked key can't read or change contacts or campaigns. Leave IP blocking off, because Vercel's addresses change. Brevo shows the key once. Paste it straight into Vercel as `BREVO_API_KEY` with **Sensitive** on, and nowhere else: not in a file, a chat or a note. If you gave the key an expiry date, write that date in the Vercel note, because sign-up and password resets stop that day.
+3. **Choose and verify a sender.** In Brevo, **Settings > Senders, domains, IPs > Senders > Add a sender**. Brevo emails that address a link to prove it is yours. Then set `FROM_EMAIL` to it.
+4. **Try it** with an address of your own before opening sign-up to anyone: sign up, enter the code, then use **Forgot password**.
+
+About the sender address:
+
+- Brevo sends in its name; it never signs in to that mailbox, and the codes don't appear in its sent mail. Replies do go to it.
+- **It is public.** Once sign-up is open, anyone who starts to sign up is sent an email from it, so don't use a personal address.
+- **A Gmail address works badly.** Gmail doesn't let other services send as `@gmail.com`, so Brevo swaps in an address of its own and keeps your name on it, and the codes may land in spam. An address on a domain you own, with the DNS records Brevo asks for, avoids that.
+- Without `FROM_EMAIL` the app sends from a placeholder, `soccer@localhost`, which Brevo is expected to refuse. Set both, or neither.
+
+Until both are set, nobody can reset a forgotten password, and nobody can change their address.
+
+**What has been tried:** making the account, making a key limited as in step 2, and storing it in Vercel. No sender has been verified and the app has never sent an email through Brevo, so steps 3 and 4 are untried.
 
 ### Apple sign-in (not free)
 
