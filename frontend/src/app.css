@@ -86,6 +86,8 @@ header { background: repeating-linear-gradient(90deg, var(--pitch) 0 9%, var(--p
 .try { margin-bottom: 28px; padding-top: 16px; }
 .privacy ul { margin: 10px 0 0; padding-left: 22px; }
 .privacy li { padding: 3px 0; }
+.add-calendar { margin-bottom: 24px; }
+.add-calendar p { margin: 4px 0 0; }
 .notice { padding: 10px 14px; border-left: 4px solid var(--sun); background: var(--soft); }
 .form label.tick, .tick { display: flex; align-items: center; gap: 8px; }
 

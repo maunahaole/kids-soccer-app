@@ -70,6 +70,7 @@ export default function Games({ page, pick, onChange }) {
         )}
         <section>
           <h2>All games</h2>
+          <Calendar page={page} />
           {!games.length && <p>No games yet.</p>}
           <div className="grid">
             {games.map((game) => (
@@ -89,7 +90,6 @@ export default function Games({ page, pick, onChange }) {
           </div>
         </section>
         {games.length > 1 && <SnackSchedule page={page} games={games} onChange={onChange} />}
-        <Calendar page={page} />
         {page.me.role === 'family' && page.me.children.length > 0 && (
           <section>
             <details key={page.me.children.join()}>
@@ -161,8 +161,8 @@ function Snack({ page, game, onChange, inList, readOnly }) {
 function Calendar({ page }) {
   const feed = `webcal://${location.host}${page.team.calendar_path}`;
   return (
-    <section>
-      <h2>Add to your calendar</h2>
+    <div className="add-calendar">
+      <h3>Add to your calendar</h3>
       <p>Every game and practice shows up in your own calendar, and changes follow by themselves. Google can take up to a day to show a change.</p>
       <div className="buttons">
         <a className="btn" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed)}`} target="_blank" rel="noreferrer">
@@ -172,6 +172,6 @@ function Calendar({ page }) {
           iPhone or Apple Calendar
         </a>
       </div>
-    </section>
+    </div>
   );
 }
