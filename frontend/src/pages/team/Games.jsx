@@ -29,7 +29,8 @@ export default function Games({ page, now, pick, onChange }) {
       <p className="dim">
         <Place event={game} />
       </p>
-      {game !== next && <Attendance page={page} event={game} onChange={onChange} />}
+      {/* On every card, the game in yellow too, so no card is missing it. Both answer the same question. */}
+      <Attendance page={page} event={game} onChange={onChange} />
       <Snack page={page} now={now} game={game} onChange={onChange} readOnly={games.length > 1} />
     </article>
   );
